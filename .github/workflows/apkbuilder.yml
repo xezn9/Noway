@@ -1,5 +1,4 @@
-# ملف بناء مُستخرج من ApkBuilder (Android (Gradle), Release).
-# ضعه في المستودع داخل .github/workflows/ ثم شغّله من تبويب Actions (Run workflow).
+# ملف مُولَّد تلقائياً بواسطة ApkBuilder (Android (Gradle)) — يُستبدل عند كل بناء، لا تعدّله يدوياً.
 name: ApkBuilder
 on:
   workflow_dispatch:
@@ -10,7 +9,7 @@ jobs:
     steps:
       - name: 'تنزيل الكود'
         uses: actions/checkout@v4
-      - name: 'فك ضغط المشروع (ApkBuilder)'
+      - name: 'فك ضغط المشروع'
         run: |
           python3 - <<'PY'
           import glob, io, os, shutil, zipfile
@@ -98,29 +97,8 @@ jobs:
               }
           }
           GRADLE_INIT
-      - name: 'إنشاء debug keystore'
-        run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore ~/.android/debug.keystore \
-              -storepass android -keypass android \
-              -alias androiddebugkey \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-      - name: 'البحث عن مجلد مشروع Gradle'
-        run: |
-          F=$(find . -maxdepth 4 \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/build/*' -not -path '*/.git/*' | awk -F/ '{print NF, $0}' | sort -n | head -1 | cut -d' ' -f2-)
-          if [ -z "$F" ]; then
-            echo "::error::ما لقيت settings.gradle أو settings.gradle.kts بالمستودع. تأكد إن ملفات المشروع مرفوعة (مو مجلد فاضي أو ملف zip)."
-            echo "محتوى المستودع:"; ls -la; exit 1
-          fi
-          DIR=$(dirname "$F")
-          echo "مجلد المشروع: $DIR"
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
       - name: 'بناء APK (Release)'
-        working-directory: ${{ env.PROJECT_DIR }}
+        working-directory: 'project/'
         run: |
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
@@ -132,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 'apk'
-          path: '**/build/outputs/apk/**/*.apk'
+          path: 'project//**/build/outputs/apk/**/*.apk'
           if-no-files-found: 'error'
           compression-level: '0'
           retention-days: '1'

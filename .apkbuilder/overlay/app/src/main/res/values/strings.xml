@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Revive</string>
+    
+    <!-- Navigation -->
+    <string name="home">首页</string>
+    <string name="playlists">播放列表</string>
+    <string name="settings">设置</string>
+    <string name="search">搜索</string>
+    
+    <!-- Common -->
+    <string name="songs">首歌曲</string>
+    <string name="albums">张专辑</string>
+    <string name="artists">位艺术家</string>
+    <string name="folders">文件夹</string>
+    <string name="all_songs">全部歌曲</string>
+    <string name="see_all">查看全部</string>
+    <string name="back">返回</string>
+    <string name="cancel">取消</string>
+    <string name="save">保存</string>
+    <string name="delete">删除</string>
+    <string name="create">创建</string>
+    <string name="rename">重命名</string>
+    <string name="more_options">更多选项</string>
+    <string name="play_all">播放全部</string>
+    <string name="shuffle">随机播放</string>
+    <string name="unknown_title">未知标题</string>
+    <string name="unknown_artist">未知艺术家</string>
+    
+    <!-- Sort -->
+    <string name="sort">排序</string>
+    <string name="sort_by_title">按标题</string>
+    <string name="sort_by_artist">按艺术家</string>
+    <string name="sort_by_album">按专辑</string>
+    <string name="sort_by_duration">按时长</string>
+    <string name="sort_by_date_added">按添加日期</string>
+    
+    <!-- Player -->
+    <string name="playing">正在播放</string>
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="next">下一首</string>
+    <string name="previous">上一首</string>
+    <string name="repeat">循环模式</string>
+    <string name="queue">播放队列</string>
+    
+    <!-- Playlist -->
+    <string name="create_playlist">创建播放列表</string>
+    <string name="playlist_name">播放列表名称</string>
+    <string name="rename_playlist">重命名播放列表</string>
+    <string name="delete_playlist">删除播放列表</string>
+    <string name="delete_playlist_confirmation">确定要删除播放列表 "%1$s" 吗？</string>
+    <string name="no_playlists">暂无播放列表</string>
+    <string name="create_first_playlist">创建第一个播放列表</string>
+    <string name="favorites">我的收藏</string>
+    <string name="recently_played">最近播放</string>
+    <string name="add_to_playlist">添加到播放列表</string>
+    <string name="add_to_queue">添加到队列</string>
+    <string name="create_new_playlist">创建新播放列表</string>
+    
+    <!-- Song menu -->
+    <string name="add_to_favorites">添加到收藏</string>
+    <string name="remove_from_favorites">从收藏中移除</string>
+    <string name="go_to_album">转到专辑</string>
+    <string name="go_to_artist">转至艺术家</string>
+    <string name="share">分享</string>
+    
+    <!-- Song Detail -->
+    <string name="song_info">歌曲信息</string>
+    <string name="duration">时长</string>
+    <string name="album">专辑</string>
+    <string name="artist">艺术家</string>
+    <string name="file_name">文件名</string>
+    <string name="file_path">文件路径</string>
+    <string name="file_size">文件大小</string>
+    <string name="date_added">添加日期</string>
+    <string name="audio_quality">音质</string>
+    <string name="bitrate">比特率</string>
+    <string name="sample_rate">采样率</string>
+    
+    <!-- Search -->
+    <string name="search_songs">搜索歌曲</string>
+    <string name="search_hint">搜索歌曲、专辑、艺术家</string>
+    <string name="no_results_found">未找到与 "%1$s" 相关的结果</string>
+    <string name="clear">清除</string>
+    
+    <!-- Settings -->
+    <string name="appearance">外观</string>
+    <string name="theme">主题</string>
+    <string name="choose_theme">选择主题</string>
+    <string name="use_dynamic_colors">使用动态颜色</string>
+    <string name="color_source">颜色来源</string>
+    <string name="color_source_static">静态颜色</string>
+    <string name="color_source_static_desc">使用默认的 Material 3 紫色主题</string>
+    <string name="color_source_dynamic">动态颜色</string>
+    <string name="color_source_dynamic_desc">从系统壁纸提取颜色 (Android 12+)</string>
+    <string name="color_source_album">专辑封面颜色</string>
+    <string name="color_source_album_desc">从当前播放歌曲的专辑封面提取颜色</string>
+    <string name="audio">音频</string>
+    <string name="audio_focus">音频焦点</string>
+    <string name="audio_focus_description">当其他应用播放音频时自动暂停</string>
+    <!-- Library section -->
+    <string name="library">媒体库</string>
+    <string name="scan_music_library">扫描音乐库</string>
+    <string name="scan_music_library_description">重新扫描设备上的音乐文件</string>
+    <string name="scanning_started">正在扫描音乐库...</string>
+    <string name="scanning">正在扫描...</string>
+    <string name="manage_folders">管理文件夹</string>
+    <string name="manage_folders_description">选择要包含或排除的文件夹</string>
+    <string name="folder_manager_hint">关闭的文件夹中的歌曲将不会在音乐库中显示</string>
+    <string name="no_folders_found">未找到包含音乐的文件夹</string>
+    <string name="done">完成</string>
+    <string name="data">数据</string>
+    <string name="clear_recent_history">清除最近播放记录</string>
+    <string name="clear_recent_history_confirmation">确定要清除所有最近播放记录吗？</string>
+    <string name="history_cleared">最近播放记录已清除</string>
+    
+    <!-- Notification -->
+    <string name="notification_channel_name">音乐播放</string>
+    <string name="notification_channel_description">音乐播放控制通知</string>
+    
+    <!-- Permissions -->
+    <string name="permission_required">需要权限</string>
+    <string name="storage_permission_description">需要存储权限才能访问您的音乐文件</string>
+    <string name="grant_permission">授予权限</string>
+    
+    <!-- Empty states -->
+    <string name="no_songs">暂无歌曲</string>
+    <string name="no_songs_found">未找到歌曲</string>
+    <string name="no_songs_description">设备上未找到音乐文件</string>
+    <string name="refresh">刷新</string>
+    <string name="playlist_empty">播放列表为空</string>
+    <string name="no_favorites">暂无收藏歌曲</string>
+    <string name="no_recent_songs">暂无最近播放记录</string>
+    <string name="clear_history">清除历史记录</string>
+    <string name="clear_history_confirmation">确定要清除所有最近播放记录吗？</string>
+    <string name="remove_from_playlist">从播放列表移除</string>
+    
+    <!-- Player additional -->
+    <string name="added_to_playlist">已添加到播放列表</string>
+    <string name="playlist_created">播放列表已创建</string>
+    <string name="sleep_timer">睡眠定时器</string>
+    <string name="equalizer">均衡器</string>
+    <string name="queue_empty">播放队列为空</string>
+    <string name="remove">移除</string>
+    
+    <!-- Lyrics -->
+    <string name="lyrics">歌词</string>
+    <string name="show_lyrics">显示歌词</string>
+    <string name="show_album_art">显示专辑封面</string>
+    <string name="no_lyrics">暂无歌词</string>
+    <string name="no_lyrics_description">尝试添加 .lrc 文件或从在线获取</string>
+    <string name="refresh_lyrics">刷新歌词</string>
+    <string name="lyrics_settings">歌词设置</string>
+    <string name="lyrics_font_size">歌词字体大小</string>
+    <string name="show_translation">显示翻译歌词</string>
+    <string name="auto_scroll">自动滚动</string>
+    <string name="lyrics_display_style">歌词显示样式</string>
+    <string name="lyrics_centered">居中显示</string>
+    <string name="lyrics_left_aligned">左对齐</string>
+    <string name="enable_glow_effect">启用辉光效果</string>
+    <string name="glow_effect_description">当前歌词行发光特效</string>
+    <string name="enable_karaoke_effect">启用卡拉 OK 渐变</string>
+    <string name="karaoke_effect_description">歌词随进度渐变填色 (逐字/逐行)</string>
+    <string name="lyrics_source">歌词来源</string>
+    <string name="lyrics_source_embedded">内嵌歌词</string>
+    <string name="lyrics_source_local">本地文件</string>
+    <string name="lyrics_source_online">在线歌词</string>
+    
+    <!-- Player settings -->
+    <string name="playback_settings">播放设置</string>
+    <string name="fade_in_out">淡入淡出</string>
+    <string name="fade_in_out_description">歌曲开始和结束时淡入淡出效果</string>
+    <string name="gapless_playback">无缝播放</string>
+    <string name="gapless_playback_description">消除歌曲之间的静音间隔</string>
+    <string name="volume_normalization">音量均衡</string>
+    <string name="volume_normalization_description">自动调整所有歌曲的音量</string>
+    <string name="playback_speed">播放速度</string>
+    <string name="skip_silence">跳过静音</string>
+    <string name="skip_silence_description">自动跳过歌曲中的静音部分</string>
+    
+    <!-- Notification settings -->
+    <string name="notification_settings">通知与锁屏</string>
+    <string name="show_notification">显示通知</string>
+    <string name="show_on_lock_screen">锁屏显示</string>
+    <string name="show_on_lock_screen_description">在锁屏界面显示播放控制</string>
+    <string name="floating_lyrics">悬浮歌词</string>
+    <string name="floating_lyrics_description">在其他应用上方显示歌词</string>
+    <string name="notification_lyrics">通知栏歌词</string>
+    <string name="notification_lyrics_description">在通知栏显示当前歌词</string>
+    
+    <!-- Storage settings -->
+    <string name="storage_settings">存储与缓存</string>
+    <string name="clear_cache">清除缓存</string>
+    <string name="clear_cache_description">清除临时文件和歌词缓存</string>
+    <string name="cache_size">缓存大小</string>
+    <string name="cache_cleared">缓存已清除</string>
+    <string name="lyrics_cache">歌词缓存</string>
+    <string name="clear_lyrics_cache">清除歌词缓存</string>
+    <string name="lyrics_cache_cleared">歌词缓存已清除</string>
+    
+    <!-- Crash Report -->
+    <string name="crash_report_title">应用程序崩溃</string>
+    <string name="crash_report_subtitle">很抱歉，应用程序遇到了问题并意外退出。以下是崩溃日志，您可以复制或保存它以便排查问题。</string>
+    <string name="crash_action_copy">复制日志</string>
+    <string name="crash_action_save">保存日志</string>
+    <string name="crash_action_restart">重新启动</string>
+    <string name="crash_action_exit">退出应用</string>
+    <string name="crash_log_copied">崩溃日志已复制到剪贴板</string>
+    <string name="crash_log_saved">崩溃日志已保存至 %1$s</string>
+    <string name="crash_log_save_failed">保存崩溃日志失败</string>
+    
+    <!-- Home screen -->
+    <string name="featured_albums">精选专辑</string>
+    <string name="top_artists">热门歌手</string>
+    <string name="good_morning">早上好 ☀️</string>
+    <string name="good_afternoon">下午好 ☕</string>
+    <string name="good_evening">晚上好 🌆</string>
+    <string name="good_night">晚安 🌙</string>
+</resources>
