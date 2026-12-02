@@ -1,5 +1,8 @@
 package com.example.backdemo
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -46,6 +49,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // أندرويد 9 وأقل يحتاج إذن تخزين حتى ينحفظ ملف الكراش بالتنزيلات.
+        if (Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+        }
         setContent {
             // واجهة عربية: الزر يكون يمين الشاشة والكبسولة تنفتح لليسار.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -95,6 +104,14 @@ private fun SettingsScreen(onOpen: (String) -> Unit) {
                 BasicText(name, style = TextStyle(color = Color(0xFFF0F0F0), fontSize = 16.sp))
             }
         }
+        // لاختبار مسجّل الكراش: يسوي كراش متعمد ويطلع ملف txt بالتنزيلات.
+        BasicText(
+            "اختبار تسجيل الكراش (يسوي كراش متعمد)",
+            style = TextStyle(color = Color(0xFFE5484D), fontSize = 14.sp),
+            modifier = Modifier
+                .padding(top = 20.dp)
+                .clickable { throw IllegalStateException("كراش تجريبي من زر الاختبار") },
+        )
     }
 }
 

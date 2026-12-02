@@ -258,6 +258,7 @@ fun LongPressBackButton(
                             val u = -PillStartOverhang.toPx() + kick
                             val left = leftOf(u, w)
                             val radius = CornerRadius(minOf(w, h) / 2f)
+                            if (w > 0f && h > 0f && left.isFinite() && top.isFinite() && h.isFinite()) {
                             drawRoundRect(
                                 color = RestColor,
                                 topLeft = Offset(left, top),
@@ -277,6 +278,7 @@ fun LongPressBackButton(
                                 alpha = pa,
                                 style = Stroke(width = 1.dp.toPx()),
                             )
+                            }
                         }
 
                         // ---- دائرة الزر (تذوب وقت الفتح وترجع وقت الإغلاق) ----
@@ -284,7 +286,7 @@ fun LongPressBackButton(
                         val cx = if (rtl) size.width - startMargin - button / 2f else startMargin + button / 2f
                         val cy = topMargin + button / 2f
                         val circleAlpha = 1f - smoothstep(0f, 0.45f, p)
-                        val r = button / 2f * s
+                        val r = (button / 2f * s).coerceAtLeast(1f)
                         drawCircle(
                             color = fillColor.value,
                             radius = r,
@@ -417,7 +419,7 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
 }
 
 /** انتفاخ الشكل بنص التحول (الكبسولة تصير أطول لحظياً وتنزل لتحت ثم ترجع). */
-private fun bump(p: Float): Float = sin(PI.toFloat() * p.coerceIn(0f, 1f)).pow(0.7f)
+private fun bump(p: Float): Float = sin(PI.toFloat() * p.coerceIn(0f, 1f)).coerceAtLeast(0f).pow(0.7f)
 
 /** الـ blur للشكل: يطلع بأول التحول ويختفي قبل ما تكتمل الكبسولة. */
 private fun morphBlurDp(p: Float): Float =
