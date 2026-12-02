@@ -252,8 +252,9 @@ fun LongPressBackButton(
                         if (pa > 0.001f) {
                             val pressedDiameter = button * PressedScale
                             val w = lerp(pressedDiameter, pillWidth.toPx(), p)
-                            val h = lerp(pressedDiameter, PillHeight.toPx(), p) + 25.dp.toPx() * bump
-                            val top = topMargin + lerp(-8.7.dp.toPx(), 0f, p) + 16.dp.toPx() * bump
+                            val bulge = bulge(p)
+                            val h = lerp(pressedDiameter, PillHeight.toPx(), p) + 20.dp.toPx() * bulge
+                            val top = topMargin + lerp(-8.7.dp.toPx(), 0f, p) + 14.dp.toPx() * bulge
                             val kick = (15f * sqrt(1f - p) + 3f * bump).dp.toPx()
                             val u = -PillStartOverhang.toPx() + kick
                             val left = leftOf(u, w)
@@ -420,6 +421,10 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
 
 /** انتفاخ الشكل بنص التحول (الكبسولة تصير أطول لحظياً وتنزل لتحت ثم ترجع). */
 private fun bump(p: Float): Float = sin(PI.toFloat() * p.coerceIn(0f, 1f)).coerceAtLeast(0f).pow(0.7f)
+
+/** انتفاخ الارتفاع/الإزاحة العمودية (مقاس من الفيديو): يتأخر بالذروة شوي عن bump (p^1.5). */
+private fun bulge(p: Float): Float =
+    sin(PI.toFloat() * p.coerceIn(0f, 1f).pow(1.5f)).coerceAtLeast(0f)
 
 /** الـ blur للشكل: يطلع بأول التحول ويختفي قبل ما تكتمل الكبسولة. */
 private fun morphBlurDp(p: Float): Float =
