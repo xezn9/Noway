@@ -109,7 +109,18 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+      - name: 'البحث عن مجلد مشروع Gradle'
+        run: |
+          F=$(find . -maxdepth 4 \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/build/*' -not -path '*/.git/*' | awk -F/ '{print NF, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          if [ -z "$F" ]; then
+            echo "::error::ما لقيت settings.gradle أو settings.gradle.kts بالمستودع. تأكد إن ملفات المشروع مرفوعة (مو مجلد فاضي أو ملف zip)."
+            echo "محتوى المستودع:"; ls -la; exit 1
+          fi
+          DIR=$(dirname "$F")
+          echo "مجلد المشروع: $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
       - name: 'بناء APK (Release)'
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
