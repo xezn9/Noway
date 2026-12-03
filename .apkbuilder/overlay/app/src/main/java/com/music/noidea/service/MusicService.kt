@@ -397,6 +397,13 @@ class MusicPlayer @Inject constructor(
         }
     }
 
+    fun setShuffleEnabled(enabled: Boolean) {
+        if (_isShuffleEnabled.value == enabled) return
+        _isShuffleEnabled.value = enabled
+        updatePlayerState()
+        Log.d(TAG, "Shuffle: ${_isShuffleEnabled.value}")
+    }
+
     fun toggleShuffle() {
         _isShuffleEnabled.value = !_isShuffleEnabled.value
         updatePlayerState()

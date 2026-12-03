@@ -554,6 +554,12 @@ fun ReviveNavigation(
                     onSongClick = { song, songList ->
                         musicPlayer.playSong(song, songList)
                         navController.navigate(Player)
+                    },
+                    onAlbumClick = { albumId ->
+                        navController.navigate(AlbumDetail(albumId))
+                    },
+                    onSongDetailClick = { songId ->
+                        navController.navigate(SongDetail(songId))
                     }
                 )
             }

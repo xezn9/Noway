@@ -35,7 +35,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.noidea.R
-import com.music.noidea.data.local.ColorSource
 import com.music.noidea.data.local.LyricsPreferences
 import com.music.noidea.data.local.NotificationPreferences
 import com.music.noidea.data.local.PlayerPreferences
@@ -58,7 +57,6 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showThemeDialog by remember { mutableStateOf(false) }
-    var showColorSourceDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showFolderManagerDialog by remember { mutableStateOf(false) }
     var showLyricsFontSlider by remember { mutableStateOf(false) }
@@ -116,18 +114,6 @@ fun SettingsScreen(
                             Icon(Icons.Rounded.ChevronRight, contentDescription = null)
                         },
                         modifier = Modifier.clickable { showThemeDialog = true }
-                    )
-                    
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.color_source)) },
-                        supportingContent = { Text(uiState.colorSourceDisplayName) },
-                        leadingContent = {
-                            Icon(Icons.Rounded.ColorLens, contentDescription = null)
-                        },
-                        trailingContent = {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
-                        },
-                        modifier = Modifier.clickable { showColorSourceDialog = true }
                     )
                 }
             }
@@ -602,63 +588,6 @@ fun SettingsScreen(
         )
     }
 
-    // Color source selection dialog
-    if (showColorSourceDialog) {
-        AlertDialog(
-            onDismissRequest = { showColorSourceDialog = false },
-            title = { Text(stringResource(R.string.color_source)) },
-            text = {
-                Column(modifier = Modifier.selectableGroup()) {
-                    // Static colors
-                    ColorSourceOption(
-                        title = stringResource(R.string.color_source_static),
-                        description = stringResource(R.string.color_source_static_desc),
-                        selected = uiState.colorSource == ColorSource.STATIC,
-                        onClick = {
-                            viewModel.setColorSource(ColorSource.STATIC)
-                            showColorSourceDialog = false
-                        },
-                        previewColor = MaterialTheme.colorScheme.primary
-                    )
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    // Dynamic colors (Material You)
-                    ColorSourceOption(
-                        title = stringResource(R.string.color_source_dynamic),
-                        description = stringResource(R.string.color_source_dynamic_desc),
-                        selected = uiState.colorSource == ColorSource.DYNAMIC,
-                        onClick = {
-                            viewModel.setColorSource(ColorSource.DYNAMIC)
-                            showColorSourceDialog = false
-                        },
-                        previewColor = MaterialTheme.colorScheme.tertiary,
-                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                    )
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    // Album colors
-                    ColorSourceOption(
-                        title = stringResource(R.string.color_source_album),
-                        description = stringResource(R.string.color_source_album_desc),
-                        selected = uiState.colorSource == ColorSource.ALBUM,
-                        onClick = {
-                            viewModel.setColorSource(ColorSource.ALBUM)
-                            showColorSourceDialog = false
-                        },
-                        previewColor = MaterialTheme.colorScheme.secondary
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showColorSourceDialog = false }) {
-                    Text(stringResource(R.string.done))
-                }
-            }
-        )
-    }
-
     // Lyrics font size slider dialog
     if (showLyricsFontSlider) {
         var sliderValue by remember { mutableFloatStateOf(uiState.lyricsFontSize) }
@@ -795,75 +724,6 @@ fun SettingsScreen(
             },
             onDismiss = { showFolderManagerDialog = false }
         )
-    }
-}
-
-/**
- * Color source option item for selection
- */
-@Composable
-private fun ColorSourceOption(
-    title: String,
-    description: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    previewColor: androidx.compose.ui.graphics.Color,
-    enabled: Boolean = true
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .selectable(
-                selected = selected,
-                enabled = enabled,
-                onClick = onClick,
-                role = Role.RadioButton
-            ),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-               else MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.medium
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Color preview circle
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(previewColor.copy(alpha = if (enabled) 1f else 0.5f))
-                    .then(
-                        if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                        else Modifier
-                    )
-            )
-            
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface
-                           else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                           else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                )
-            }
-            
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                enabled = enabled
-            )
-        }
     }
 }
 
@@ -1067,8 +927,6 @@ data class SettingsUiState(
     // Appearance
     val theme: ThemeOption = ThemeOption.SYSTEM,
     val themeDisplayName: String = ThemeOption.SYSTEM.displayName,
-    val colorSource: ColorSource = ColorSource.DYNAMIC,
-    val colorSourceDisplayName: String = "Dynamic",
     // Lyrics
     val lyricsFontSize: Float = 1.0f,
     val showTranslation: Boolean = true,
@@ -1100,8 +958,6 @@ data class SettingsUiState(
     val folders: List<Folder> = emptyList(),
     val excludedFolders: Set<String> = emptySet()
 ) {
-    // Legacy compatibility
-    val useDynamicColors: Boolean get() = colorSource == ColorSource.DYNAMIC
 }
 
 @HiltViewModel
@@ -1152,19 +1008,6 @@ class SettingsViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     theme = themeOption,
                     themeDisplayName = themeOption.displayName
-                )
-            }
-        }
-        viewModelScope.launch {
-            themePreferences.colorSource.collect { source ->
-                val displayName = when (source) {
-                    ColorSource.STATIC -> "Static"
-                    ColorSource.DYNAMIC -> "Dynamic"
-                    ColorSource.ALBUM -> "Album"
-                }
-                _uiState.value = _uiState.value.copy(
-                    colorSource = source,
-                    colorSourceDisplayName = displayName
                 )
             }
         }
@@ -1299,18 +1142,6 @@ class SettingsViewModel @Inject constructor(
                 ThemeOption.SYSTEM -> ThemeMode.SYSTEM
             }
             themePreferences.setThemeMode(mode)
-        }
-    }
-
-    fun setColorSource(source: ColorSource) {
-        viewModelScope.launch {
-            themePreferences.setColorSource(source)
-        }
-    }
-
-    fun setDynamicColors(enabled: Boolean) {
-        viewModelScope.launch {
-            themePreferences.setColorSource(if (enabled) ColorSource.DYNAMIC else ColorSource.STATIC)
         }
     }
 

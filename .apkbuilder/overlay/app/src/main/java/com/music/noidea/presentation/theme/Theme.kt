@@ -20,9 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import com.music.noidea.data.local.ColorSource
-import com.music.noidea.presentation.theme.toDarkColorScheme
-import com.music.noidea.presentation.theme.toLightColorScheme
 
 private fun findActivity(context: Context): Activity {
     var contextInner = context
@@ -132,18 +129,15 @@ val ReviveShapes = AppleMusicShapes
  * Revive Material 3 Theme with Apple Music Styling
  * 
  * @param darkTheme Whether to use dark theme
- * @param dynamicColor Whether to use dynamic colors (Material You) on Android 12+
  * @param themeMode Override theme mode (light, dark, system)
- * @param colorSource The source of theme colors
- * @param albumColors Optional album-based colors for album color mode
+ *
+ * Colors always come from the system wallpaper (Material You) on Android 12+.
+ * On older versions the built-in color scheme is used as a fallback.
  */
 @Composable
 fun ReviveTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    colorSource: ColorSource = if (dynamicColor) ColorSource.DYNAMIC else ColorSource.STATIC,
-    albumColors: AlbumColors? = null,
     content: @Composable () -> Unit
 ) {
     val useDarkTheme = when (themeMode) {
@@ -153,16 +147,12 @@ fun ReviveTheme(
     }
 
     val targetColorScheme = when {
-        // Album colors take priority when provided and color source is ALBUM
-        colorSource == ColorSource.ALBUM && albumColors != null -> {
-            if (useDarkTheme) albumColors.toDarkColorScheme() else albumColors.toLightColorScheme()
-        }
         // Dynamic colors (Material You)
-        colorSource == ColorSource.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (useDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        // Static Apple Music colors
+        // Fallback for Android < 12
         useDarkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
@@ -272,39 +262,3 @@ enum class ThemeMode {
     DARK,
     SYSTEM
 }
-
-// MARK: - Theme State
-
-/**
- * Provides the current theme state for settings
- */
-@Composable
-fun rememberThemeState(): ThemeState {
-    val context = LocalContext.current
-    var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
-    var colorSource by remember { mutableStateOf(ColorSource.DYNAMIC) }
-
-    return remember(themeMode, colorSource) {
-        ThemeState(
-            themeMode = themeMode,
-            colorSource = colorSource,
-            setThemeMode = { themeMode = it },
-            setColorSource = { colorSource = it }
-        )
-    }
-}
-
-data class ThemeState(
-    val themeMode: ThemeMode,
-    val colorSource: ColorSource,
-    val setThemeMode: (ThemeMode) -> Unit,
-    val setColorSource: (ColorSource) -> Unit
-) {
-    // Legacy compatibility
-    val dynamicColorEnabled: Boolean get() = colorSource == ColorSource.DYNAMIC
-    fun setDynamicColorEnabled(enabled: Boolean) = setColorSource(
-        if (enabled) ColorSource.DYNAMIC else ColorSource.STATIC
-    )
-}
-
-

@@ -26,6 +26,7 @@ import com.music.noidea.domain.model.Album
 import com.music.noidea.domain.model.Song
 import com.music.noidea.presentation.components.SongItem
 import com.music.noidea.presentation.navigation.AlbumDetail
+import com.music.noidea.service.MusicPlayer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,21 @@ fun AlbumDetailScreen(
         viewModel.loadAlbumSongs()
     }
 
+    val playAll: () -> Unit = {
+        val songs = uiState.songs
+        if (songs.isNotEmpty()) {
+            viewModel.setShuffle(false)
+            onSongClick(songs.first(), songs)
+        }
+    }
+    val shuffleAll: () -> Unit = {
+        val songs = uiState.songs
+        if (songs.isNotEmpty()) {
+            viewModel.setShuffle(true)
+            onSongClick(songs.random(), songs)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -56,10 +72,10 @@ fun AlbumDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.playAll() }) {
+                    IconButton(onClick = playAll) {
                         Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play_all))
                     }
-                    IconButton(onClick = { viewModel.shuffleAll() }) {
+                    IconButton(onClick = shuffleAll) {
                         Icon(Icons.Default.Shuffle, contentDescription = stringResource(R.string.shuffle))
                     }
                 }
@@ -112,12 +128,12 @@ fun AlbumDetailScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Button(onClick = { viewModel.playAll() }) {
+                        Button(onClick = playAll) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(R.string.play_all))
                         }
-                        OutlinedButton(onClick = { viewModel.shuffleAll() }) {
+                        OutlinedButton(onClick = shuffleAll) {
                             Icon(Icons.Default.Shuffle, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(R.string.shuffle))
@@ -149,6 +165,7 @@ data class AlbumDetailUiState(
 @HiltViewModel
 class AlbumDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
+    private val musicPlayer: MusicPlayer,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -171,7 +188,7 @@ class AlbumDetailViewModel @Inject constructor(
         }
     }
 
-    fun playAll() {}
-
-    fun shuffleAll() {}
+    fun setShuffle(enabled: Boolean) {
+        musicPlayer.setShuffleEnabled(enabled)
+    }
 }

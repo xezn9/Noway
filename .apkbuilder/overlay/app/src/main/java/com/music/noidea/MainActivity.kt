@@ -21,11 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
-import com.music.noidea.data.local.ColorSource
 import com.music.noidea.data.local.ThemePreferences
 import com.music.noidea.presentation.navigation.ReviveNavigation
-import com.music.noidea.presentation.theme.AlbumColors
-import com.music.noidea.presentation.theme.ColorExtractor
 import com.music.noidea.presentation.theme.ReviveTheme
 import com.music.noidea.presentation.theme.ThemeMode
 import com.music.noidea.service.MusicPlayer
@@ -71,48 +68,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Read persisted theme settings
             var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
-            var colorSource by remember { mutableStateOf(ColorSource.DYNAMIC) }
-            var albumColors by remember { mutableStateOf<AlbumColors?>(null) }
-            
+
             // Collect theme preferences
             LaunchedEffect(Unit) {
-                lifecycleScope.launch {
-                    themePreferences.themeMode.collect { mode ->
-                        themeMode = mode
-                    }
-                }
-                lifecycleScope.launch {
-                    themePreferences.colorSource.collect { source ->
-                        colorSource = source
-                    }
+                themePreferences.themeMode.collect { mode ->
+                    themeMode = mode
                 }
             }
-            
-            // Extract album colors when color source is ALBUM
-            val currentSong by musicPlayer.currentSong.collectAsState()
-            val isDarkTheme = when (themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
-            
-            LaunchedEffect(currentSong?.albumArtUri, colorSource, isDarkTheme) {
-                if (colorSource == ColorSource.ALBUM && currentSong?.albumArtUri != null) {
-                    val colors = ColorExtractor.extractFromUri(
-                        this@MainActivity,
-                        currentSong?.albumArtUri,
-                        isDarkTheme
-                    )
-                    albumColors = colors
-                } else if (colorSource != ColorSource.ALBUM) {
-                    albumColors = null
-                }
-            }
-            
+
             ReviveTheme(
-                themeMode = themeMode,
-                colorSource = colorSource,
-                albumColors = albumColors
+                themeMode = themeMode
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
