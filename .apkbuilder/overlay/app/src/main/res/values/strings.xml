@@ -252,4 +252,12 @@
     <string name="home_artists_subtitle">أكثر الفنانين الذين تسمعهم</string>
     <string name="home_empty_title">ابدأ رحلتك الموسيقية</string>
     <string name="home_empty_subtitle">أضف ملفات موسيقى إلى جهازك للبدء</string>
+
+    <!-- Online (YouTube Music) -->
+    <string name="online_artist_error">تعذّر تحميل أغاني الفنان</string>
+    <string name="online_retry">إعادة المحاولة</string>
+    <string name="online_source">المصدر</string>
+    <string name="online_video_id">معرّف الفيديو</string>
+    <string name="online_codec">الصيغة</string>
+    <string name="online_open_in_ytm">فتح في YouTube Music</string>
 </resources>

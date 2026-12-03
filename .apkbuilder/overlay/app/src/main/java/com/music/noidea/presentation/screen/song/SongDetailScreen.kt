@@ -29,7 +29,9 @@ import coil.compose.AsyncImage
 import com.music.noidea.R
 import com.music.noidea.data.repository.MusicRepository
 import com.music.noidea.domain.model.AudioQuality
+import com.music.noidea.domain.model.OnlineStream
 import com.music.noidea.domain.model.Song
+import com.music.noidea.service.MusicPlayer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -87,12 +89,15 @@ fun AudioQualityBadge(
 data class SongDetailUiState(
     val song: Song? = null,
     val isFavorite: Boolean = false,
-    val isLoading: Boolean = true
+    val isLoading: Boolean = true,
+    /** For online songs: the stream being played (codec / bitrate), if it is this song's. */
+    val stream: OnlineStream? = null
 )
 
 @HiltViewModel
 class SongDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
+    private val musicPlayer: MusicPlayer,
     savedStateHandle: androidx.lifecycle.SavedStateHandle
 ) : ViewModel() {
 
@@ -108,6 +113,20 @@ class SongDetailViewModel @Inject constructor(
     private fun loadSong() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
+
+            // Online (YouTube Music) songs have negative ids and are not in the local library:
+            // take them from the player instead.
+            if (songId < 0) {
+                val onlineSong = musicPlayer.queue.value.firstOrNull { it.id == songId }
+                    ?: musicPlayer.currentSong.value?.takeIf { it.id == songId }
+                _uiState.value = SongDetailUiState(
+                    song = onlineSong,
+                    isFavorite = false,
+                    isLoading = false,
+                    stream = musicPlayer.currentOnlineStream?.takeIf { it.videoId == onlineSong?.videoId }
+                )
+                return@launch
+            }
 
             val songs = repository.getAllSongs()
             val song = songs.find { it.id == songId }
@@ -144,6 +163,7 @@ fun SongDetailScreen(
     onPlaySong: (Song, List<Song>) -> Unit,
     onAlbumClick: (Long) -> Unit,
     onArtistClick: (Long) -> Unit,
+    onOnlineArtistClick: (String) -> Unit = {},
     viewModel: SongDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -180,7 +200,7 @@ fun SongDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.toggleFavorite() }) {
+                    if (!song.isOnline) IconButton(onClick = { viewModel.toggleFavorite() }) {
                         Icon(
                             imageVector = if (uiState.isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = if (uiState.isFavorite) stringResource(R.string.remove_from_favorites) else stringResource(R.string.add_to_favorites),
@@ -311,6 +331,9 @@ fun SongDetailScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    if (song.isOnline) {
+                        OnlineDetailRows(song = song, stream = uiState.stream)
+                    } else {
                     // Audio Quality Badge
                     if (song.audioQuality != AudioQuality.UNKNOWN) {
                         Row(
@@ -391,6 +414,7 @@ fun SongDetailScreen(
                         label = stringResource(R.string.date_added),
                         value = dateAdded
                     )
+                    }
                 }
             }
 
@@ -413,6 +437,44 @@ fun SongDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onAlbumClick(song.albumId!!) },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent
+                            )
+                        )
+                    }
+                    if (song.isOnline && song.artistBrowseId != null) {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.go_to_artist)) },
+                            leadingContent = {
+                                Icon(Icons.Default.Person, contentDescription = null)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOnlineArtistClick(song.artistBrowseId!!) },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent
+                            )
+                        )
+                    }
+                    if (song.isOnline && song.videoId != null) {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.online_open_in_ytm)) },
+                            leadingContent = {
+                                Icon(Icons.Default.OpenInNew, contentDescription = null)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val view = Intent(
+                                        Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://music.youtube.com/watch?v=${song.videoId}")
+                                    )
+                                    try {
+                                        context.startActivity(view)
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "تعذّر فتح الرابط", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
                             colors = ListItemDefaults.colors(
                                 containerColor = Color.Transparent
                             )
@@ -441,11 +503,20 @@ fun SongDetailScreen(
                             .fillMaxWidth()
                             .clickable {
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "audio/*"
-                                    putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(song.path))
-                                    putExtra(Intent.EXTRA_SUBJECT, song.title)
-                                    putExtra(Intent.EXTRA_TEXT, "${song.title} - ${song.artist}")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    if (song.isOnline) {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, song.title)
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "${song.title} - ${song.artist}\nhttps://music.youtube.com/watch?v=${song.videoId}"
+                                        )
+                                    } else {
+                                        type = "audio/*"
+                                        putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(song.path))
+                                        putExtra(Intent.EXTRA_SUBJECT, song.title)
+                                        putExtra(Intent.EXTRA_TEXT, "${song.title} - ${song.artist}")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share)))
                             },
@@ -459,6 +530,63 @@ fun SongDetailScreen(
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
+}
+
+/** Info rows for a YouTube Music song (there is no local file, so no path / size / date). */
+@Composable
+private fun OnlineDetailRows(song: Song, stream: OnlineStream?) {
+    if (stream != null) {
+        DetailRow(
+            label = stringResource(R.string.online_codec),
+            value = onlineCodecLabel(stream.mimeType)
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        if (stream.bitrate > 0) {
+            DetailRow(
+                label = stringResource(R.string.bitrate),
+                value = "${stream.bitrate / 1000} kbps"
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        }
+    }
+
+    if (song.duration > 0) {
+        DetailRow(
+            label = stringResource(R.string.duration),
+            value = song.formattedDuration
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    }
+
+    DetailRow(
+        label = stringResource(R.string.artist),
+        value = song.artist
+    )
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    DetailRow(
+        label = stringResource(R.string.album),
+        value = song.album
+    )
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    DetailRow(
+        label = stringResource(R.string.online_source),
+        value = "YouTube Music"
+    )
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    DetailRow(
+        label = stringResource(R.string.online_video_id),
+        value = song.videoId.orEmpty()
+    )
+}
+
+private fun onlineCodecLabel(mimeType: String): String = when {
+    "opus" in mimeType -> "Opus"
+    "mp4a" in mimeType -> "AAC"
+    "vorbis" in mimeType -> "Vorbis"
+    else -> mimeType.substringAfter('/').substringBefore(';').uppercase()
 }
 
 @Composable

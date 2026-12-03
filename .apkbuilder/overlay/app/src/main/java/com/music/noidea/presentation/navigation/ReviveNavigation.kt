@@ -42,6 +42,7 @@ import com.music.noidea.presentation.screen.album.AlbumDetailScreen
 import com.music.noidea.presentation.screen.album.AlbumDetailViewModel
 import com.music.noidea.presentation.screen.artist.ArtistDetailScreen
 import com.music.noidea.presentation.screen.artist.ArtistDetailViewModel
+import com.music.noidea.presentation.screen.artist.OnlineArtistScreen
 import com.music.noidea.data.online.toSong
 import com.music.noidea.presentation.screen.home.OnlineHomeScreen
 import com.music.noidea.presentation.screen.home.OnlineHomeViewModel
@@ -386,6 +387,9 @@ fun ReviveNavigation(
                                     onArtistClick = { artistId ->
                                         artistId?.let { navController.navigate(ArtistDetail(it)) }
                                     },
+                                    onOnlineArtistClick = { browseId ->
+                                        navController.navigate(OnlineArtistDetail(browseId))
+                                    },
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedContentScope = this@composable
                                 )
@@ -440,6 +444,24 @@ fun ReviveNavigation(
                                 )
                             }
 
+                            composable<OnlineArtistDetail>(
+                                enterTransition = { detailEnterTransition() },
+                                exitTransition = { standardExitTransition() },
+                                popEnterTransition = { standardPopEnterTransition() },
+                                popExitTransition = { detailExitTransition() }
+                            ) {
+                                OnlineArtistScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onPlay = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        // Go back to the existing player screen if it is below us.
+                                        if (!navController.popBackStack<Player>(inclusive = false)) {
+                                            navController.navigate(Player)
+                                        }
+                                    }
+                                )
+                            }
+
                             composable<FolderDetail> {
                                 // Folder detail screen
                             }
@@ -488,6 +510,9 @@ fun ReviveNavigation(
                                     },
                                     onArtistClick = { artistId ->
                                         navController.navigate(ArtistDetail(artistId))
+                                    },
+                                    onOnlineArtistClick = { browseId ->
+                                        navController.navigate(OnlineArtistDetail(browseId))
                                     }
                                 )
                             }

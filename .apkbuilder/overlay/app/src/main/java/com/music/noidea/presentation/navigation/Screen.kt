@@ -29,6 +29,10 @@ data class AlbumDetail(val albumId: Long)
 @Serializable
 data class ArtistDetail(val artistId: Long)
 
+/** A YouTube Music artist (all their songs). [browseId] is the artist's channel id. */
+@Serializable
+data class OnlineArtistDetail(val browseId: String)
+
 @Serializable
 data class FolderDetail(val folderPath: String)
 

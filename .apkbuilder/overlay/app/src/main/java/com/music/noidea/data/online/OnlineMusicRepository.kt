@@ -15,6 +15,7 @@ import com.music.noidea.domain.model.OnlineAlbum
 import com.music.noidea.domain.model.OnlineAlbumDetails
 import com.music.noidea.domain.model.OnlineArtist
 import com.music.noidea.domain.model.OnlineArtistDetails
+import com.music.noidea.domain.model.OnlineArtistSongsPage
 import com.music.noidea.domain.model.OnlineArtistRef
 import com.music.noidea.domain.model.OnlineHome
 import com.music.noidea.domain.model.OnlineItem
@@ -139,6 +140,47 @@ class OnlineMusicRepository @Inject constructor() {
                 artist = page.artist.toOnlineArtist(),
                 description = page.description,
                 sections = page.sections.map { OnlineSection(it.title, it.items.map { item -> item.toOnline() }) },
+            )
+        }
+
+    /**
+     * ALL songs of an artist. The artist page itself only shows a handful of songs; its "Songs"
+     * shelf has a "more" endpoint that lists the whole catalogue (paged). Returns the first page
+     * and a continuation token for [getArtistSongsMore].
+     */
+    suspend fun getArtistSongs(browseId: String): Result<OnlineArtistSongsPage> = runCatching {
+        val page = YouTube.artist(browseId).getOrThrow()
+        val songsSection = page.sections.firstOrNull { section ->
+            section.items.isNotEmpty() && section.items.all { it is SongItem }
+        }
+
+        var songs: List<SongItem> = songsSection?.items?.filterIsInstance<SongItem>().orEmpty()
+        var continuation: String? = null
+
+        val more = songsSection?.moreEndpoint
+        if (more != null) {
+            YouTube.artistItems(more).onSuccess { full ->
+                val fullSongs = full.items.filterIsInstance<SongItem>()
+                if (fullSongs.isNotEmpty()) {
+                    songs = fullSongs
+                    continuation = full.continuation
+                }
+            }.onFailure { Log.w(TAG, "artistItems failed, using the short song list: ${it.message}") }
+        }
+
+        OnlineArtistSongsPage(
+            artist = page.artist.toOnlineArtist(),
+            description = page.description,
+            songs = songs.map { it.toOnlineSong() },
+            continuation = continuation,
+        )
+    }
+
+    suspend fun getArtistSongsMore(continuation: String): Result<OnlineSongsPage> =
+        YouTube.artistItemsContinuation(continuation).map { page ->
+            OnlineSongsPage(
+                songs = page.items.filterIsInstance<SongItem>().map { it.toOnlineSong() },
+                continuation = page.continuation,
             )
         }
 

@@ -19,7 +19,11 @@ data class Song(
     val channelCount: Int = 0,      // Number of audio channels
     val isFavorite: Boolean = false,
     /** Non-null for songs streamed from YouTube Music (they have no local file). */
-    val videoId: String? = null
+    val videoId: String? = null,
+    /** YouTube Music browse id of the (first) artist; used to open the artist's page. */
+    val artistBrowseId: String? = null,
+    /** YouTube Music browse id of the album. */
+    val albumBrowseId: String? = null
 ) {
     val isOnline: Boolean get() = videoId != null
 

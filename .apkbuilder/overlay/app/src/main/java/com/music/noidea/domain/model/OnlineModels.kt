@@ -106,6 +106,15 @@ data class OnlinePlaylistDetails(
     val continuation: String?,
 )
 
+/** An artist plus (the first page of) ALL of their songs. */
+data class OnlineArtistSongsPage(
+    val artist: OnlineArtist,
+    val description: String?,
+    val songs: List<OnlineSong>,
+    /** Pass to getArtistSongsMore() for the next batch; null when everything was loaded. */
+    val continuation: String?,
+)
+
 data class OnlineSongsPage(
     val songs: List<OnlineSong>,
     val continuation: String?,

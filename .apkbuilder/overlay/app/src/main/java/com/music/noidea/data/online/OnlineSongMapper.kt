@@ -28,5 +28,7 @@ fun OnlineSong.toSong(fallbackThumbnail: String? = null): Song = Song(
     path = "",
     dateAdded = 0L,
     albumArtUri = (thumbnailUrl ?: fallbackThumbnail)?.asHighResThumbnail(),
-    videoId = videoId
+    videoId = videoId,
+    artistBrowseId = artists.firstOrNull { !it.id.isNullOrBlank() }?.id,
+    albumBrowseId = albumId
 )

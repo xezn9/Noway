@@ -175,6 +175,9 @@ class MusicPlayer @Inject constructor(
     @Volatile private var streamUserAgent: String? = null
     /** Which YouTube client identity produced the stream that is currently loaded. */
     @Volatile private var currentStreamClient: String? = null
+    /** The online stream currently loaded (codec / bitrate shown on the song info screen). */
+    @Volatile var currentOnlineStream: com.music.noidea.domain.model.OnlineStream? = null
+        private set
     /** Clients whose stream already failed during playback of [failedClientsVideoId]; skipped on retry. */
     private val failedClients: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     @Volatile private var failedClientsVideoId: String? = null
@@ -450,6 +453,7 @@ class MusicPlayer @Inject constructor(
             try {
                 streamUserAgent = stream.userAgent
                 currentStreamClient = stream.clientKey
+                currentOnlineStream = stream
                 val mediaItem = MediaItem.Builder()
                     .setUri(stream.url)
                     .setMediaId(song.id.toString())

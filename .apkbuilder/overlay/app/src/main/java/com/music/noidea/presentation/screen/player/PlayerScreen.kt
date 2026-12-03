@@ -124,6 +124,8 @@ fun PlayerScreen(
     onSongDetailClick: (Long) -> Unit = {},
     onAlbumClick: (Long?) -> Unit = {},
     onArtistClick: (Long?) -> Unit = {},
+    /** Online (YouTube Music) songs: open the artist page by its browse id. */
+    onOnlineArtistClick: (String) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
     viewModel: PlayerViewModel = hiltViewModel()
@@ -253,7 +255,10 @@ fun PlayerScreen(
                 AppleMusicNowPlayingMeta(
                     song = song,
                     accentColor = accentColor,
-                    onArtistClick = { onArtistClick(song.artistId) },
+                    onArtistClick = {
+                        if (song.isOnline) song.artistBrowseId?.let(onOnlineArtistClick)
+                        else onArtistClick(song.artistId)
+                    },
                     onAlbumClick = { onAlbumClick(song.albumId) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -367,7 +372,8 @@ fun PlayerScreen(
             },
             onArtistClick = {
                 showMoreOptionsSheet = false
-                onArtistClick(song.artistId)
+                if (song.isOnline) song.artistBrowseId?.let(onOnlineArtistClick)
+                else onArtistClick(song.artistId)
             },
             onSongDetailClick = {
                 showMoreOptionsSheet = false
@@ -375,11 +381,21 @@ fun PlayerScreen(
             },
             onShare = {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "audio/*"
-                    putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(song.path))
-                    putExtra(Intent.EXTRA_SUBJECT, song.title)
-                    putExtra(Intent.EXTRA_TEXT, "${song.title} - ${song.artist}")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (song.isOnline) {
+                        // Online songs have no local file: share a link instead.
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, song.title)
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "${song.title} - ${song.artist}\nhttps://music.youtube.com/watch?v=${song.videoId}"
+                        )
+                    } else {
+                        type = "audio/*"
+                        putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(song.path))
+                        putExtra(Intent.EXTRA_SUBJECT, song.title)
+                        putExtra(Intent.EXTRA_TEXT, "${song.title} - ${song.artist}")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
                 }
                 context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share)))
             }
@@ -1114,7 +1130,7 @@ private fun DynamicMoreOptionsSheet(
                 )
             }
 
-            if (song.artistId != null) {
+            if (song.artistId != null || song.artistBrowseId != null) {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.go_to_artist)) },
                     leadingContent = { Icon(Icons.Rounded.Person, contentDescription = null) },
