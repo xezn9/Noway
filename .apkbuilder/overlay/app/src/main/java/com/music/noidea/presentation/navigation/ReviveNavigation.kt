@@ -17,17 +17,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.music.noidea.R
 import com.music.noidea.domain.model.Album
 import com.music.noidea.domain.model.Artist
@@ -170,6 +174,22 @@ private fun detailExitTransition(): ExitTransition {
     )
 }
 
+/** Navigate to a bottom tab by index (0 Home, 1 Songs, 2 Playlists, 3 Settings); no-op if already there. */
+private fun NavHostController.navigateToTab(index: Int) {
+    val route = currentBackStackEntry?.destination?.route.orEmpty()
+    val options: NavOptionsBuilder.() -> Unit = {
+        popUpTo(Home) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+    when (index) {
+        0 -> if (!route.contains("Home")) navigate(Home, options)
+        1 -> if (!route.contains("Songs")) navigate(Songs, options)
+        2 -> if (!route.contains("Playlists")) navigate(Playlists, options)
+        3 -> if (!route.contains("Settings")) navigate(Settings, options)
+    }
+}
+
 @HiltViewModel
 class SharedMusicViewModel @Inject constructor(
     val musicPlayer: MusicPlayer
@@ -217,13 +237,285 @@ fun ReviveNavigation(
     // Show bottom player bar only when there's a song and not on full-screen pages
     val showBottomPlayerBar = playerState.currentSong != null && !isFullScreenPage
 
+    val backdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current
+    var barsHeightPx by remember { mutableIntStateOf(0) }
+    val barsHeight = with(density) { barsHeightPx.toDp() }
+
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         val sharedTransitionScope = this
         Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            Column {
+        // Bottom bars float over the content (so the glass bar has something to blur),
+        // therefore the Scaffold only reserves the top/side system insets.
+        contentWindowInsets = WindowInsets.systemBars.only(
+            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        )
+    ) { paddingValues ->
+        // Determine if current page should use padding (non-fullscreen pages)
+        val contentPadding = if (isFullScreenPage) PaddingValues(0.dp) else paddingValues
+        // Detail pages (no tab bar) keep their content above the mini player;
+        // main tab pages draw behind the glass bar instead and pad their lists themselves.
+        val extraBottomPadding =
+            if (isFullScreenPage || isBottomBarVisible) 0.dp else barsHeight
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(backdrop)
+                    .background(MaterialTheme.colorScheme.background)
+                    .then(
+                        if (!isFullScreenPage) Modifier.consumeWindowInsets(WindowInsets.systemBars)
+                        else Modifier
+                    )
+            ) {
+                CompositionLocalProvider(LocalBottomBarInset provides barsHeight) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = Home,
+                            modifier = Modifier
+                                .padding(contentPadding)
+                                .padding(bottom = extraBottomPadding),
+                            enterTransition = { standardEnterTransition() },
+                            exitTransition = { standardExitTransition() },
+                            popEnterTransition = { standardPopEnterTransition() },
+                            popExitTransition = { standardPopExitTransition() }
+                        ) {
+                            composable<Home> {
+                                HomeScreen(
+                                    uiState = homeUiState,
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    },
+                                    onAlbumClick = { album ->
+                                        navController.navigate(AlbumDetail(album.id))
+                                    },
+                                    onArtistClick = { artist ->
+                                        navController.navigate(ArtistDetail(artist.id))
+                                    },
+                                    onPlaylistClick = { playlistId ->
+                                        navController.navigate(PlaylistDetail(playlistId))
+                                    },
+                                    onSearchClick = {
+                                        navController.navigate(Search)
+                                    },
+                                    onFavoriteClick = { songId ->
+                                        homeViewModel.toggleFavorite(songId)
+                                    },
+                                    onCreatePlaylist = { name ->
+                                        homeViewModel.createPlaylist(name)
+                                    },
+                                    onAddToPlaylist = { playlistId, songId ->
+                                        homeViewModel.addToPlaylist(playlistId, songId)
+                                    },
+                                    onRefresh = {
+                                        homeViewModel.refresh()
+                                    },
+                                    onSongDetailClick = { songId ->
+                                        navController.navigate(com.music.noidea.presentation.navigation.SongDetail(songId))
+                                    },
+                                    onNavigateToSongs = {
+                                        navController.navigate(Songs)
+                                    }
+                                )
+                            }
+
+                            composable<Songs> {
+                                com.music.noidea.presentation.screen.song.SongsScreen(
+                                    songs = homeUiState.songs,
+                                    favoriteSongIds = homeUiState.favoriteSongIds,
+                                    playlists = homeUiState.playlists,
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    },
+                                    onFavoriteClick = { songId ->
+                                        homeViewModel.toggleFavorite(songId)
+                                    },
+                                    onSongDetailClick = { songId ->
+                                        navController.navigate(com.music.noidea.presentation.navigation.SongDetail(songId))
+                                    },
+                                    onAddToPlaylist = { playlistId, songId ->
+                                        homeViewModel.addToPlaylist(playlistId, songId)
+                                    },
+                                    onCreatePlaylist = { name ->
+                                        homeViewModel.createPlaylist(name)
+                                    },
+                                    onSearchClick = {
+                                        navController.navigate(Search)
+                                    },
+                                    onRefresh = {
+                                        homeViewModel.refresh()
+                                    }
+                                )
+                            }
+
+                            composable<Playlists> {
+                                PlaylistScreen(
+                                    onPlaylistClick = { playlistId ->
+                                        navController.navigate(PlaylistDetail(playlistId))
+                                    },
+                                    onFavoritesClick = {
+                                        navController.navigate(Favorites)
+                                    },
+                                    onRecentClick = {
+                                        navController.navigate(Recent)
+                                    }
+                                )
+                            }
+
+                            composable<Settings> {
+                                SettingsScreen()
+                            }
+
+                            composable<Search> {
+                                SearchScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    },
+                                    onFavoriteClick = { songId -> }
+                                )
+                            }
+
+                            composable<Player>(
+                                enterTransition = { playerEnterTransition() },
+                                exitTransition = { playerExitTransition() },
+                                popEnterTransition = { playerEnterTransition() },
+                                popExitTransition = { playerExitTransition() }
+                            ) {
+                                PlayerScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onQueueClick = { navController.navigate(Queue) },
+                                    onSongDetailClick = { songId ->
+                                        navController.navigate(SongDetail(songId))
+                                    },
+                                    onAlbumClick = { albumId ->
+                                        albumId?.let { navController.navigate(AlbumDetail(it)) }
+                                    },
+                                    onArtistClick = { artistId ->
+                                        artistId?.let { navController.navigate(ArtistDetail(it)) }
+                                    },
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedContentScope = this@composable
+                                )
+                            }
+
+                            composable<Queue>(
+                                enterTransition = { queueEnterTransition() },
+                                exitTransition = { queueExitTransition() },
+                                popEnterTransition = { queueEnterTransition() },
+                                popExitTransition = { queueExitTransition() }
+                            ) {
+                                QueueScreen(
+                                    onNavigateBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<AlbumDetail>(
+                                enterTransition = { detailEnterTransition() },
+                                exitTransition = { standardExitTransition() },
+                                popEnterTransition = { standardPopEnterTransition() },
+                                popExitTransition = { detailExitTransition() }
+                            ) {
+                                val viewModel: AlbumDetailViewModel = hiltViewModel()
+                                AlbumDetailScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    }
+                                )
+                            }
+
+                            composable<ArtistDetail>(
+                                enterTransition = { detailEnterTransition() },
+                                exitTransition = { standardExitTransition() },
+                                popEnterTransition = { standardPopEnterTransition() },
+                                popExitTransition = { detailExitTransition() }
+                            ) {
+                                val viewModel: ArtistDetailViewModel = hiltViewModel()
+                                ArtistDetailScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    },
+                                    onAlbumClick = { albumId ->
+                                        navController.navigate(AlbumDetail(albumId))
+                                    },
+                                    onSongDetailClick = { songId ->
+                                        navController.navigate(SongDetail(songId))
+                                    }
+                                )
+                            }
+
+                            composable<FolderDetail> {
+                                // Folder detail screen
+                            }
+
+                            composable<PlaylistDetail> {
+                                val args = it.toRoute<PlaylistDetail>()
+                                PlaylistDetailScreen(
+                                    playlistId = args.playlistId,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    }
+                                )
+                            }
+
+                            composable<Favorites> {
+                                FavoritesScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    }
+                                )
+                            }
+
+                            composable<Recent> {
+                                RecentScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSongClick = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    }
+                                )
+                            }
+
+                            composable<SongDetail> {
+                                SongDetailScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onPlaySong = { song, songList ->
+                                        musicPlayer.playSong(song, songList)
+                                        navController.navigate(Player)
+                                    },
+                                    onAlbumClick = { albumId ->
+                                        navController.navigate(AlbumDetail(albumId))
+                                    },
+                                    onArtistClick = { artistId ->
+                                        navController.navigate(ArtistDetail(artistId))
+                                    }
+                                )
+                            }
+                        }
+            }
+            }
+
+            // Floating bottom bars: mini player + liquid glass tab bar
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { barsHeightPx = it.height }
+            ) {
                 // Bottom Player Bar with smooth entry animation
                 AnimatedVisibility(
                     visible = showBottomPlayerBar,
@@ -253,367 +545,23 @@ fun ReviveNavigation(
                     )
                 }
 
-                // Navigation Bar with backdrop blur effect
+                // Liquid glass navigation bar
                 AnimatedVisibility(
                     visible = isBottomBarVisible,
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
-                    // Backdrop blur layer - optimized with lower blur radius for better performance
-                    Box(
+                    ReviveGlassBottomBar(
+                        currentRoute = currentRoute,
+                        songsCount = homeUiState.songs.size,
+                        backdrop = backdrop,
+                        onTabSelected = { navController.navigateToTab(it) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .blur(6.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f))
-                    ) {
-                        Spacer(modifier = Modifier.height(1.dp))
-                    }
-                    
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
-                        tonalElevation = 0.dp
-                    ) {
-                        NavigationBarItem(
-                            selected = currentRoute.contains("Home"),
-                            onClick = {
-                                if (!currentRoute.contains("Home")) {
-                                    navController.navigate(Home) {
-                                        popUpTo(Home) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute.contains("Home")) Icons.Rounded.Home else Icons.Outlined.Home,
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.home),
-                                    fontWeight = if (currentRoute.contains("Home")) FontWeight.Medium else FontWeight.Normal
-                                )
-                            }
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute.contains("Songs"),
-                            onClick = {
-                                if (!currentRoute.contains("Songs")) {
-                                    navController.navigate(Songs) {
-                                        popUpTo(Home) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute.contains("Songs")) Icons.Rounded.MusicNote else Icons.Outlined.MusicNote,
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = stringResource(R.string.songs),
-                                        fontWeight = if (currentRoute.contains("Songs")) FontWeight.Medium else FontWeight.Normal
-                                    )
-                                    Text(
-                                        text = homeUiState.songs.size.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                    )
-                                }
-                            }
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute.contains("Playlists"),
-                            onClick = {
-                                if (!currentRoute.contains("Playlists")) {
-                                    navController.navigate(Playlists) {
-                                        popUpTo(Home) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute.contains("Playlists")) Icons.Rounded.PlaylistPlay else Icons.Outlined.PlaylistPlay,
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.playlists),
-                                    fontWeight = if (currentRoute.contains("Playlists")) FontWeight.Medium else FontWeight.Normal
-                                )
-                            }
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute.contains("Settings"),
-                            onClick = {
-                                if (!currentRoute.contains("Settings")) {
-                                    navController.navigate(Settings) {
-                                        popUpTo(Home) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute.contains("Settings")) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.settings),
-                                    fontWeight = if (currentRoute.contains("Settings")) FontWeight.Medium else FontWeight.Normal
-                                )
-                            }
-                        )
-                    }
+                            .navigationBarsPadding()
+                            .padding(horizontal = 28.dp, vertical = 14.dp)
+                    )
                 }
-            }
-        }
-    ) { paddingValues ->
-        // Determine if current page should use padding (non-fullscreen pages)
-        val contentPadding = if (isFullScreenPage) PaddingValues(0.dp) else paddingValues
-        
-        NavHost(
-            navController = navController,
-            startDestination = Home,
-            modifier = Modifier.padding(contentPadding),
-            enterTransition = { standardEnterTransition() },
-            exitTransition = { standardExitTransition() },
-            popEnterTransition = { standardPopEnterTransition() },
-            popExitTransition = { standardPopExitTransition() }
-        ) {
-            composable<Home> {
-                HomeScreen(
-                    uiState = homeUiState,
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    },
-                    onAlbumClick = { album ->
-                        navController.navigate(AlbumDetail(album.id))
-                    },
-                    onArtistClick = { artist ->
-                        navController.navigate(ArtistDetail(artist.id))
-                    },
-                    onPlaylistClick = { playlistId ->
-                        navController.navigate(PlaylistDetail(playlistId))
-                    },
-                    onSearchClick = {
-                        navController.navigate(Search)
-                    },
-                    onFavoriteClick = { songId ->
-                        homeViewModel.toggleFavorite(songId)
-                    },
-                    onCreatePlaylist = { name ->
-                        homeViewModel.createPlaylist(name)
-                    },
-                    onAddToPlaylist = { playlistId, songId ->
-                        homeViewModel.addToPlaylist(playlistId, songId)
-                    },
-                    onRefresh = {
-                        homeViewModel.refresh()
-                    },
-                    onSongDetailClick = { songId ->
-                        navController.navigate(com.music.noidea.presentation.navigation.SongDetail(songId))
-                    },
-                    onNavigateToSongs = {
-                        navController.navigate(Songs)
-                    }
-                )
-            }
-
-            composable<Songs> {
-                com.music.noidea.presentation.screen.song.SongsScreen(
-                    songs = homeUiState.songs,
-                    favoriteSongIds = homeUiState.favoriteSongIds,
-                    playlists = homeUiState.playlists,
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    },
-                    onFavoriteClick = { songId ->
-                        homeViewModel.toggleFavorite(songId)
-                    },
-                    onSongDetailClick = { songId ->
-                        navController.navigate(com.music.noidea.presentation.navigation.SongDetail(songId))
-                    },
-                    onAddToPlaylist = { playlistId, songId ->
-                        homeViewModel.addToPlaylist(playlistId, songId)
-                    },
-                    onCreatePlaylist = { name ->
-                        homeViewModel.createPlaylist(name)
-                    },
-                    onSearchClick = {
-                        navController.navigate(Search)
-                    },
-                    onRefresh = {
-                        homeViewModel.refresh()
-                    }
-                )
-            }
-
-            composable<Playlists> {
-                PlaylistScreen(
-                    onPlaylistClick = { playlistId ->
-                        navController.navigate(PlaylistDetail(playlistId))
-                    },
-                    onFavoritesClick = {
-                        navController.navigate(Favorites)
-                    },
-                    onRecentClick = {
-                        navController.navigate(Recent)
-                    }
-                )
-            }
-
-            composable<Settings> {
-                SettingsScreen()
-            }
-
-            composable<Search> {
-                SearchScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    },
-                    onFavoriteClick = { songId -> }
-                )
-            }
-
-            composable<Player>(
-                enterTransition = { playerEnterTransition() },
-                exitTransition = { playerExitTransition() },
-                popEnterTransition = { playerEnterTransition() },
-                popExitTransition = { playerExitTransition() }
-            ) {
-                PlayerScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onQueueClick = { navController.navigate(Queue) },
-                    onSongDetailClick = { songId ->
-                        navController.navigate(SongDetail(songId))
-                    },
-                    onAlbumClick = { albumId ->
-                        albumId?.let { navController.navigate(AlbumDetail(it)) }
-                    },
-                    onArtistClick = { artistId ->
-                        artistId?.let { navController.navigate(ArtistDetail(it)) }
-                    },
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = this@composable
-                )
-            }
-
-            composable<Queue>(
-                enterTransition = { queueEnterTransition() },
-                exitTransition = { queueExitTransition() },
-                popEnterTransition = { queueEnterTransition() },
-                popExitTransition = { queueExitTransition() }
-            ) {
-                QueueScreen(
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-
-            composable<AlbumDetail>(
-                enterTransition = { detailEnterTransition() },
-                exitTransition = { standardExitTransition() },
-                popEnterTransition = { standardPopEnterTransition() },
-                popExitTransition = { detailExitTransition() }
-            ) {
-                val viewModel: AlbumDetailViewModel = hiltViewModel()
-                AlbumDetailScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    }
-                )
-            }
-
-            composable<ArtistDetail>(
-                enterTransition = { detailEnterTransition() },
-                exitTransition = { standardExitTransition() },
-                popEnterTransition = { standardPopEnterTransition() },
-                popExitTransition = { detailExitTransition() }
-            ) {
-                val viewModel: ArtistDetailViewModel = hiltViewModel()
-                ArtistDetailScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    },
-                    onAlbumClick = { albumId ->
-                        navController.navigate(AlbumDetail(albumId))
-                    },
-                    onSongDetailClick = { songId ->
-                        navController.navigate(SongDetail(songId))
-                    }
-                )
-            }
-
-            composable<FolderDetail> {
-                // Folder detail screen
-            }
-
-            composable<PlaylistDetail> {
-                val args = it.toRoute<PlaylistDetail>()
-                PlaylistDetailScreen(
-                    playlistId = args.playlistId,
-                    onNavigateBack = { navController.popBackStack() },
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    }
-                )
-            }
-
-            composable<Favorites> {
-                FavoritesScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    }
-                )
-            }
-
-            composable<Recent> {
-                RecentScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onSongClick = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    }
-                )
-            }
-
-            composable<SongDetail> {
-                SongDetailScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onPlaySong = { song, songList ->
-                        musicPlayer.playSong(song, songList)
-                        navController.navigate(Player)
-                    },
-                    onAlbumClick = { albumId ->
-                        navController.navigate(AlbumDetail(albumId))
-                    },
-                    onArtistClick = { artistId ->
-                        navController.navigate(ArtistDetail(artistId))
-                    }
-                )
             }
         }
     }
