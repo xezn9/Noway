@@ -4,7 +4,7 @@ plugins {
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 // Version configuration
@@ -79,6 +79,8 @@ android {
     }
 
     compileOptions {
+        // Needed because :innertube (NewPipeExtractor) uses Java 8+ APIs that are missing below API 26
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -100,6 +102,10 @@ android {
 }
 
 dependencies {
+    // Online music source (YouTube Music InnerTube client) -- fetch layer only, no UI
+    implementation(project(":innertube"))
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
