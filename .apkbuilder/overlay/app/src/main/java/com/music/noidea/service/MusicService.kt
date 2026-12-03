@@ -173,6 +173,11 @@ class MusicPlayer @Inject constructor(
     // Online (YouTube Music) playback
     private var onlineRequestId = 0
     @Volatile private var streamUserAgent: String? = null
+    /** Which YouTube client identity produced the stream that is currently loaded. */
+    @Volatile private var currentStreamClient: String? = null
+    /** Clients whose stream already failed during playback of [failedClientsVideoId]; skipped on retry. */
+    private val failedClients: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    @Volatile private var failedClientsVideoId: String? = null
 
     /** Local files play as before; http(s) streams get the User-Agent their client requires. */
     private val dataSourceFactory by lazy {
@@ -186,7 +191,11 @@ class MusicPlayer @Inject constructor(
             ResolvingDataSource.Resolver { dataSpec ->
                 val ua = streamUserAgent
                 if (ua != null && dataSpec.uri.scheme?.startsWith("http") == true) {
-                    dataSpec.withAdditionalHeaders(mapOf("User-Agent" to ua))
+                    // The explicit open-ended Range matches what OnlineMusicRepository.getStream
+                    // probes with. ExoPlayer replaces it with its own Range for later positions.
+                    dataSpec.withAdditionalHeaders(
+                        mapOf("User-Agent" to ua, "Range" to "bytes=0-")
+                    )
                 } else {
                     dataSpec
                 }
@@ -255,9 +264,15 @@ class MusicPlayer @Inject constructor(
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "Playback error: ${error.message}", error)
+                val failedClient = if (_currentSong.value?.isOnline == true) currentStreamClient else null
+                if (failedClient != null) {
+                    // Don't get the same refused stream again on the retry: use another client.
+                    failedClients.add(failedClient)
+                    onlineMusicRepository.reportStreamFailure(failedClient)
+                }
                 CrashLogger.logError(
                     TAG,
-                    "Playback error ${error.errorCodeName} | song=${_currentSong.value?.title} | path=${_currentSong.value?.path}",
+                    "Playback error ${error.errorCodeName} | song=${_currentSong.value?.title} | path=${_currentSong.value?.path} | client=$failedClient",
                     error
                 )
                 handlePlaybackError(error)
@@ -327,7 +342,7 @@ class MusicPlayer @Inject constructor(
             val song = _currentSong.value
             if (song?.isOnline == true) {
                 // Stream URLs expire: resolve a fresh one and continue from where we were.
-                playOnline(song, player.currentPosition.coerceAtLeast(0L))
+                playOnline(song, player.currentPosition.coerceAtLeast(0L), isRetry = true)
             } else {
                 player.prepare()
                 player.playWhenReady = true
@@ -399,9 +414,13 @@ class MusicPlayer @Inject constructor(
         }
     }
 
-    private fun playOnline(song: Song, startPositionMs: Long) {
+    private fun playOnline(song: Song, startPositionMs: Long, isRetry: Boolean = false) {
         val videoId = song.videoId ?: return
         val requestId = ++onlineRequestId
+        if (!isRetry || failedClientsVideoId != videoId) {
+            failedClients.clear()
+            failedClientsVideoId = videoId
+        }
         _playbackError.value = null
         try {
             player.pause()
@@ -410,7 +429,7 @@ class MusicPlayer @Inject constructor(
         notificationManager.updateNotification(song, true)
 
         scope.launch {
-            val result = onlineMusicRepository.getStream(videoId)
+            val result = onlineMusicRepository.getStream(videoId, failedClients.toSet())
             // The user may have skipped to another song while the URL was being resolved.
             if (requestId != onlineRequestId) return@launch
 
@@ -425,6 +444,7 @@ class MusicPlayer @Inject constructor(
 
             try {
                 streamUserAgent = stream.userAgent
+                currentStreamClient = stream.clientKey
                 val mediaItem = MediaItem.Builder()
                     .setUri(stream.url)
                     .setMediaId(song.id.toString())

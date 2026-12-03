@@ -124,6 +124,8 @@ data class OnlineStream(
     /** Send this as the User-Agent header when playing [url]; some clients' URLs are rejected otherwise. */
     val userAgent: String,
     val loudnessDb: Double?,
+    /** Which YouTube client identity produced [url] (e.g. "IOS/21.03.1"); used to skip it if playback fails. */
+    val clientKey: String? = null,
 )
 
 enum class OnlineSearchType { SONGS, VIDEOS, ALBUMS, ARTISTS, PLAYLISTS }

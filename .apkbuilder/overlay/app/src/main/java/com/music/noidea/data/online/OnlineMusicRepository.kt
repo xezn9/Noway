@@ -28,6 +28,9 @@ import com.music.noidea.domain.model.OnlineSongsPage
 import com.music.noidea.domain.model.OnlineStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,6 +51,9 @@ import javax.inject.Singleton
  */
 @Singleton
 class OnlineMusicRepository @Inject constructor() {
+
+    /** Key of the client identity whose URL worked last time (tried first next time). */
+    @Volatile private var lastGoodClient: String? = null
 
     init {
         // "en" keeps YouTube's response text stable; call setLocale() later if you want
@@ -185,27 +191,58 @@ class OnlineMusicRepository @Inject constructor() {
     /**
      * Resolves a [videoId] (see [OnlineSong.videoId]) to a direct audio stream.
      *
-     * It tries several YouTube client identities in order (some are blocked for some tracks) and
-     * picks the highest-bitrate audio format. The URL expires after a few hours -- see
-     * [OnlineStream.expiresAtMillis] -- so don't store it long-term.
+     * YouTube answers the "player" request fine but then often rejects the audio URL itself
+     * with HTTP 403 (depending on the client identity, the network, the day...). So every
+     * candidate URL is PROBED with the same kind of request ExoPlayer will make; a client whose
+     * URL is refused is skipped and the next one is tried. The client that worked last time is
+     * tried first. Clients in [excludeClients] (ones that already failed during playback of this
+     * song) are skipped.
+     *
+     * The URL expires after a few hours -- see [OnlineStream.expiresAtMillis] -- so don't store
+     * it long-term.
      */
-    suspend fun getStream(videoId: String): Result<OnlineStream> = withContext(Dispatchers.IO) {
+    suspend fun getStream(
+        videoId: String,
+        excludeClients: Set<String> = emptySet(),
+    ): Result<OnlineStream> = withContext(Dispatchers.IO) {
         runCatching {
-            var lastError: Throwable? = null
+            val failures = mutableListOf<String>()
 
-            for (client in STREAM_CLIENTS) {
-                val response = YouTube.player(videoId = videoId, client = client)
-                    .onFailure { lastError = it }
-                    .getOrNull() ?: continue
+            val preferred = lastGoodClient
+            val clients = STREAM_CLIENTS
+                .filter { clientKey(it) !in excludeClients }
+                .sortedBy { if (clientKey(it) == preferred) 0 else 1 }   // stable sort
+
+            // Only fetched if a client needs it (it downloads YouTube's player JS).
+            var signatureTimestamp: Int? = null
+            var signatureTried = false
+
+            for (client in clients) {
+                val key = clientKey(client)
+
+                if (client.useSignatureTimestamp && !signatureTried) {
+                    signatureTried = true
+                    signatureTimestamp = NewPipeExtractor.getSignatureTimestamp(videoId).getOrNull()
+                }
+
+                val response = YouTube.player(
+                    videoId = videoId,
+                    client = client,
+                    signatureTimestamp = if (client.useSignatureTimestamp) signatureTimestamp else null,
+                ).onFailure {
+                    failures += "$key: request failed (${it.message})"
+                }.getOrNull() ?: continue
 
                 if (response.playabilityStatus.status != "OK") {
-                    lastError = IllegalStateException(
-                        "${client.clientName}: ${response.playabilityStatus.reason ?: response.playabilityStatus.status}",
-                    )
+                    failures += "$key: ${response.playabilityStatus.reason ?: response.playabilityStatus.status}"
                     continue
                 }
 
-                val streamingData = response.streamingData ?: continue
+                val streamingData = response.streamingData
+                if (streamingData == null) {
+                    failures += "$key: no streamingData"
+                    continue
+                }
                 val audioFormats = streamingData.adaptiveFormats.filter { it.isAudio }
                 // Prefer the original-language track when YouTube offers auto-dubbed audio.
                 val candidates = audioFormats
@@ -213,40 +250,114 @@ class OnlineMusicRepository @Inject constructor() {
                     .ifEmpty { audioFormats }
                     .sortedByDescending { it.bitrate }
 
-                for (format in candidates) {
-                    val url = format.url ?: NewPipeExtractor.getStreamUrl(format, videoId) ?: continue
-                    return@runCatching OnlineStream(
-                        videoId = videoId,
-                        url = url,
-                        mimeType = format.mimeType,
-                        bitrate = format.bitrate,
-                        contentLength = format.contentLength,
-                        expiresAtMillis = System.currentTimeMillis() + streamingData.expiresInSeconds * 1000L,
-                        userAgent = client.userAgent,
-                        loudnessDb = format.loudnessDb,
-                    )
+                // Best format first; if it is refused try one in the other container family
+                // (webm/opus vs mp4/aac), then give up on this client.
+                val toTry = buildList {
+                    candidates.firstOrNull()?.let { add(it) }
+                    candidates.firstOrNull { first -> first.mimeType.substringBefore(';') != candidates.first().mimeType.substringBefore(';') }
+                        ?.let { add(it) }
+                }
+                if (toTry.isEmpty()) {
+                    failures += "$key: no audio formats"
+                    continue
+                }
+
+                for (format in toTry) {
+                    val url = format.url ?: NewPipeExtractor.getStreamUrl(format, videoId)
+                    if (url == null) {
+                        failures += "$key itag=${format.itag}: could not build URL"
+                        continue
+                    }
+                    val status = probe(url, client.userAgent)
+                    if (status in 200..299) {
+                        Log.i(TAG, "getStream($videoId): $key itag=${format.itag} OK (HTTP $status)")
+                        lastGoodClient = key
+                        return@runCatching OnlineStream(
+                            videoId = videoId,
+                            url = url,
+                            mimeType = format.mimeType,
+                            bitrate = format.bitrate,
+                            contentLength = format.contentLength,
+                            expiresAtMillis = System.currentTimeMillis() + streamingData.expiresInSeconds * 1000L,
+                            userAgent = client.userAgent,
+                            loudnessDb = format.loudnessDb,
+                            clientKey = key,
+                        )
+                    }
+                    Log.w(TAG, "getStream($videoId): $key itag=${format.itag} refused (HTTP $status)")
+                    failures += "$key itag=${format.itag}: HTTP $status"
                 }
             }
 
             // Last resort: let NewPipeExtractor work the URLs out on its own.
-            val byItag = NewPipeExtractor.newPipePlayer(videoId).toMap()
-            for ((itag, mime) in FALLBACK_AUDIO_ITAGS) {
-                val url = byItag[itag] ?: continue
-                return@runCatching OnlineStream(
-                    videoId = videoId,
-                    url = url,
-                    mimeType = mime,
-                    bitrate = 0,
-                    contentLength = null,
-                    // NewPipe doesn't report an expiry; assume the usual (shorter) lifetime.
-                    expiresAtMillis = System.currentTimeMillis() + 3L * 60 * 60 * 1000,
-                    userAgent = YouTubeClient.USER_AGENT_WEB,
-                    loudnessDb = null,
-                )
+            if (NEWPIPE_KEY !in excludeClients) {
+                val byItag = NewPipeExtractor.newPipePlayer(videoId).toMap()
+                for ((itag, mime) in FALLBACK_AUDIO_ITAGS) {
+                    val url = byItag[itag] ?: continue
+                    val status = probe(url, YouTubeClient.USER_AGENT_WEB)
+                    if (status in 200..299) {
+                        Log.i(TAG, "getStream($videoId): NewPipe itag=$itag OK (HTTP $status)")
+                        return@runCatching OnlineStream(
+                            videoId = videoId,
+                            url = url,
+                            mimeType = mime,
+                            bitrate = 0,
+                            contentLength = null,
+                            // NewPipe doesn't report an expiry; assume the usual (shorter) lifetime.
+                            expiresAtMillis = System.currentTimeMillis() + 3L * 60 * 60 * 1000,
+                            userAgent = YouTubeClient.USER_AGENT_WEB,
+                            loudnessDb = null,
+                            clientKey = NEWPIPE_KEY,
+                        )
+                    }
+                    failures += "NewPipe itag=$itag: HTTP $status"
+                }
+                if (byItag.isEmpty()) failures += "NewPipe: no streams"
             }
 
-            throw lastError ?: IllegalStateException("No playable audio stream found for $videoId")
+            throw IllegalStateException(
+                "No playable audio stream for $videoId. Tried: " + failures.joinToString(" | ")
+            )
         }.onFailure { Log.w(TAG, "getStream($videoId) failed: ${it.message}") }
+    }
+
+    /** Call when a stream from [clientKey] failed during playback, so it isn't tried first next time. */
+    fun reportStreamFailure(clientKey: String?) {
+        if (clientKey != null && lastGoodClient == clientKey) lastGoodClient = null
+    }
+
+    private fun clientKey(client: YouTubeClient) =
+        "${client.friendlyName ?: client.clientName}/${client.clientVersion}"
+
+    /**
+     * Opens [url] the way ExoPlayer does (GET, `Range: bytes=0-`, the client's User-Agent) and
+     * reads a few bytes. Returns the HTTP status, or -1 if the connection itself failed.
+     * Uses [HttpURLConnection] on purpose: it is the same network stack ExoPlayer's
+     * DefaultHttpDataSource uses, so the result matches what playback will see.
+     */
+    private fun probe(url: String, userAgent: String): Int {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Range", "bytes=0-")
+                setRequestProperty("Accept-Encoding", "identity")
+            }
+            val code = connection.responseCode
+            if (code in 200..299) {
+                connection.inputStream.use { it.read(ByteArray(2048)) }
+            }
+            code
+        } catch (e: IOException) {
+            Log.w(TAG, "probe failed: ${e.message}")
+            -1
+        } finally {
+            connection?.disconnect()
+        }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -307,15 +418,24 @@ class OnlineMusicRepository @Inject constructor() {
     private companion object {
         const val TAG = "OnlineMusicRepository"
 
+        const val NEWPIPE_KEY = "NewPipe"
+
         /**
-         * Tried in this order. None of them needs a PoToken or a logged-in account.
-         * IOS first: in Convx's own testing it answered for tracks the others refused.
+         * Tried in this order (the one that worked last is moved to the front). None needs a
+         * logged-in account. YouTube keeps changing which identities it accepts (some now answer
+         * the player request but 403 the audio URL), so there are plenty of them and each URL is
+         * probed before it is used.
          */
         val STREAM_CLIENTS: List<YouTubeClient> = listOf(
             YouTubeClient.IOS,
             YouTubeClient.ANDROID_VR_1_43_32,
             YouTubeClient.ANDROID_VR_1_61_48,
             YouTubeClient.IPADOS,
+            YouTubeClient.VISIONOS,
+            YouTubeClient.TVHTML5_SIMPLY_EMBEDDED_PLAYER,
+            YouTubeClient.ANDROID_NO_SDK,
+            YouTubeClient.MOBILE,
+            YouTubeClient.ANDROID_CREATOR,
         )
 
         /** itag -> mime type, best first: Opus 160k, AAC 128k, Opus 70k, Opus 50k, AAC 48k. */
