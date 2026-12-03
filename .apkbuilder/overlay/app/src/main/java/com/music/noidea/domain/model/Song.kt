@@ -17,8 +17,12 @@ data class Song(
     val codec: String? = null,      // Audio codec (MP3, FLAC, AAC, etc.)
     val bitsPerSample: Int = 0,     // Bits per sample (16, 24, 32)
     val channelCount: Int = 0,      // Number of audio channels
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    /** Non-null for songs streamed from YouTube Music (they have no local file). */
+    val videoId: String? = null
 ) {
+    val isOnline: Boolean get() = videoId != null
+
     val formattedDuration: String
         get() {
             val totalSeconds = duration / 1000

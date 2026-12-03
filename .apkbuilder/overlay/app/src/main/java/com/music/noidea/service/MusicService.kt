@@ -1,6 +1,7 @@
 package com.music.noidea.service
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.media3.common.AudioAttributes
@@ -10,13 +11,18 @@ import androidx.media3.common.PlaybackException
 import com.music.noidea.crash.CrashLogger
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import com.music.noidea.domain.model.PlayerState
 import com.music.noidea.domain.model.RepeatMode
 import com.music.noidea.domain.model.Song
+import com.music.noidea.data.online.OnlineMusicRepository
 import com.music.noidea.data.repository.MusicRepository
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -118,7 +124,8 @@ class MusicService : MediaSessionService() {
 class MusicPlayer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val notificationManager: MusicNotificationManager,
-    private val musicRepository: MusicRepository
+    private val musicRepository: MusicRepository,
+    private val onlineMusicRepository: OnlineMusicRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -163,11 +170,38 @@ class MusicPlayer @Inject constructor(
     private var retryCount = 0
     private var positionUpdateJob: kotlinx.coroutines.Job? = null
 
+    // Online (YouTube Music) playback
+    private var onlineRequestId = 0
+    @Volatile private var streamUserAgent: String? = null
+
+    /** Local files play as before; http(s) streams get the User-Agent their client requires. */
+    private val dataSourceFactory by lazy {
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(null)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+        ResolvingDataSource.Factory(
+            DefaultDataSource.Factory(context, http),
+            ResolvingDataSource.Resolver { dataSpec ->
+                val ua = streamUserAgent
+                if (ua != null && dataSpec.uri.scheme?.startsWith("http") == true) {
+                    dataSpec.withAdditionalHeaders(mapOf("User-Agent" to ua))
+                } else {
+                    dataSpec
+                }
+            }
+        )
+    }
+
     val player: ExoPlayer
         get() = _player ?: createPlayer()
 
     private fun createPlayer(): ExoPlayer {
-        return ExoPlayer.Builder(context)
+        return ExoPlayer.Builder(
+            context,
+            DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
+        )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -290,8 +324,14 @@ class MusicPlayer @Inject constructor(
 
     private fun retryPlayback() {
         try {
-            player.prepare()
-            player.playWhenReady = true
+            val song = _currentSong.value
+            if (song?.isOnline == true) {
+                // Stream URLs expire: resolve a fresh one and continue from where we were.
+                playOnline(song, player.currentPosition.coerceAtLeast(0L))
+            } else {
+                player.prepare()
+                player.playWhenReady = true
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Retry failed", e)
             CrashLogger.logError(TAG, "Retry failed", e)
@@ -328,6 +368,11 @@ class MusicPlayer @Inject constructor(
         val song = songs[index]
         _currentSong.value = song
 
+        if (song.isOnline) {
+            playOnline(song, 0L)
+            return
+        }
+
         try {
             val mediaItem = MediaItem.Builder()
                 .setUri(song.path)
@@ -351,6 +396,56 @@ class MusicPlayer @Inject constructor(
             Log.e(TAG, "Error playing song: ${song.title}", e)
             CrashLogger.logError(TAG, "Error playing song: ${song.title} | path=${song.path}", e)
             _playbackError.value = "تعذّر تشغيل هذه الأغنية"
+        }
+    }
+
+    private fun playOnline(song: Song, startPositionMs: Long) {
+        val videoId = song.videoId ?: return
+        val requestId = ++onlineRequestId
+        _playbackError.value = null
+        try {
+            player.pause()
+        } catch (_: Exception) {
+        }
+        notificationManager.updateNotification(song, true)
+
+        scope.launch {
+            val result = onlineMusicRepository.getStream(videoId)
+            // The user may have skipped to another song while the URL was being resolved.
+            if (requestId != onlineRequestId) return@launch
+
+            val stream = result.getOrNull()
+            if (stream == null) {
+                val error = result.exceptionOrNull() ?: IllegalStateException("No stream for $videoId")
+                Log.e(TAG, "Online stream failed for ${song.title}", error)
+                CrashLogger.logError(TAG, "Online stream failed | videoId=$videoId | song=${song.title}", error)
+                _playbackError.value = "تعذّر تشغيل الأغنية من الإنترنت"
+                return@launch
+            }
+
+            try {
+                streamUserAgent = stream.userAgent
+                val mediaItem = MediaItem.Builder()
+                    .setUri(stream.url)
+                    .setMediaId(song.id.toString())
+                    .setMediaMetadata(
+                        androidx.media3.common.MediaMetadata.Builder()
+                            .setTitle(song.title)
+                            .setArtist(song.artist)
+                            .setAlbumTitle(song.album)
+                            .setArtworkUri(song.albumArtUri?.let { Uri.parse(it) })
+                            .build()
+                    )
+                    .build()
+                player.setMediaItem(mediaItem, startPositionMs)
+                player.prepare()
+                player.playWhenReady = true
+                notificationManager.updateNotification(song, true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error starting online playback", e)
+                CrashLogger.logError(TAG, "Error starting online playback | song=${song.title}", e)
+                _playbackError.value = "تعذّر تشغيل هذه الأغنية"
+            }
         }
     }
 

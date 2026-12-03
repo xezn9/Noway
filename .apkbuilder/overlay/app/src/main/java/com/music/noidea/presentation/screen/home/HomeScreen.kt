@@ -915,7 +915,7 @@ private fun EmptyLibraryStateAppleMusic(modifier: Modifier = Modifier) {
 
 // MARK: - Helper Functions
 
-private fun getGreeting(): String {
+internal fun getGreeting(): String {
     val calendar = Calendar.getInstance()
     val hour = calendar.get(Calendar.HOUR_OF_DAY)
     
@@ -929,7 +929,7 @@ private fun getGreeting(): String {
     }
 }
 
-private fun getCurrentDate(): String {
+internal fun getCurrentDate(): String {
     val formatter = SimpleDateFormat("EEEE، d MMMM", Locale.forLanguageTag("ar-u-nu-latn"))
     return formatter.format(Date())
 }

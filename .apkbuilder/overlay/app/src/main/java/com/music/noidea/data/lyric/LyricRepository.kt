@@ -46,6 +46,11 @@ class LyricRepository @Inject constructor(
      * Load lyrics for a song from all available sources
      */
     suspend fun loadLyrics(song: Song): Lyric {
+        // Online songs have no local file to read tags / .lrc from.
+        if (song.isOnline) {
+            _currentLyrics.value = Lyric.Empty
+            return Lyric.Empty
+        }
         // Check cache first
         lyricsCache[song.id]?.let { 
             _currentLyrics.value = it

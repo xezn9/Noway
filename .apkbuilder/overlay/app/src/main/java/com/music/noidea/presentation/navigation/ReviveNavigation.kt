@@ -42,7 +42,9 @@ import com.music.noidea.presentation.screen.album.AlbumDetailScreen
 import com.music.noidea.presentation.screen.album.AlbumDetailViewModel
 import com.music.noidea.presentation.screen.artist.ArtistDetailScreen
 import com.music.noidea.presentation.screen.artist.ArtistDetailViewModel
-import com.music.noidea.presentation.screen.home.HomeScreen
+import com.music.noidea.data.online.toSong
+import com.music.noidea.presentation.screen.home.OnlineHomeScreen
+import com.music.noidea.presentation.screen.home.OnlineHomeViewModel
 import com.music.noidea.presentation.screen.home.HomeViewModel
 import com.music.noidea.presentation.screen.player.PlayerScreen
 import com.music.noidea.presentation.screen.player.PlayerViewModel
@@ -284,42 +286,26 @@ fun ReviveNavigation(
                             popExitTransition = { standardPopExitTransition() }
                         ) {
                             composable<Home> {
-                                HomeScreen(
-                                    uiState = homeUiState,
-                                    onSongClick = { song, songList ->
-                                        musicPlayer.playSong(song, songList)
+                                // Home tab = YouTube Music (the local library lives in the Songs tab)
+                                val onlineViewModel: OnlineHomeViewModel = hiltViewModel()
+                                val onlineState by onlineViewModel.uiState.collectAsState()
+                                OnlineHomeScreen(
+                                    uiState = onlineState,
+                                    messages = onlineViewModel.messages,
+                                    onQueryChange = onlineViewModel::onQueryChange,
+                                    onSongClick = { song, list ->
+                                        val queue = list.distinctBy { it.videoId }.map { it.toSong() }
+                                        musicPlayer.playSong(song.toSong(), queue)
                                         navController.navigate(Player)
                                     },
-                                    onAlbumClick = { album ->
-                                        navController.navigate(AlbumDetail(album.id))
+                                    onItemClick = { item ->
+                                        onlineViewModel.playItem(item) { first, queue ->
+                                            musicPlayer.playSong(first, queue)
+                                            navController.navigate(Player)
+                                        }
                                     },
-                                    onArtistClick = { artist ->
-                                        navController.navigate(ArtistDetail(artist.id))
-                                    },
-                                    onPlaylistClick = { playlistId ->
-                                        navController.navigate(PlaylistDetail(playlistId))
-                                    },
-                                    onSearchClick = {
-                                        navController.navigate(Search)
-                                    },
-                                    onFavoriteClick = { songId ->
-                                        homeViewModel.toggleFavorite(songId)
-                                    },
-                                    onCreatePlaylist = { name ->
-                                        homeViewModel.createPlaylist(name)
-                                    },
-                                    onAddToPlaylist = { playlistId, songId ->
-                                        homeViewModel.addToPlaylist(playlistId, songId)
-                                    },
-                                    onRefresh = {
-                                        homeViewModel.refresh()
-                                    },
-                                    onSongDetailClick = { songId ->
-                                        navController.navigate(com.music.noidea.presentation.navigation.SongDetail(songId))
-                                    },
-                                    onNavigateToSongs = {
-                                        navController.navigate(Songs)
-                                    }
+                                    onRetry = onlineViewModel::load,
+                                    onLoadMore = onlineViewModel::loadMore
                                 )
                             }
 
