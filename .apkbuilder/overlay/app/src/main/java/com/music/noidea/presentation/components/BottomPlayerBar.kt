@@ -105,7 +105,7 @@ fun BottomPlayerBar(
     val miniArtShared = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
             Modifier.sharedElement(
-                state = rememberSharedContentState(key = NowPlayingSharedKeys.albumArt(song.id)),
+                sharedContentState = rememberSharedContentState(key = NowPlayingSharedKeys.albumArt(song.id)),
                 animatedVisibilityScope = animatedVisibilityScope
             )
         }

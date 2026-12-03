@@ -549,7 +549,7 @@ private fun AppleMusicNowPlayingArtwork(
     val fullArtShared = if (sharedTransitionScope != null && animatedContentScope != null) {
         with(sharedTransitionScope) {
             Modifier.sharedElement(
-                state = rememberSharedContentState(key = NowPlayingSharedKeys.albumArt(song.id)),
+                sharedContentState = rememberSharedContentState(key = NowPlayingSharedKeys.albumArt(song.id)),
                 animatedVisibilityScope = animatedContentScope
             )
         }

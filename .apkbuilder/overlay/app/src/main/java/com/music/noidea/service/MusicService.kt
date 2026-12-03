@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -175,6 +176,7 @@ class MusicPlayer @Inject constructor(
                 true
             )
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setUseLazyPreparation(true)
             .build()
             .also { exoPlayer ->
@@ -225,6 +227,29 @@ class MusicPlayer @Inject constructor(
                     error
                 )
                 handlePlaybackError(error)
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    val why = when (reason) {
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS (another app took audio focus)"
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIO_BECOMING_NOISY (headphones/bluetooth disconnected)"
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "REMOTE (notification / bluetooth / other controller)"
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "END_OF_MEDIA_ITEM"
+                        else -> "reason=$reason"
+                    }
+                    val msg = "Playback paused by system: $why | pos=${player.currentPosition} / dur=${player.duration} | song=${_currentSong.value?.title}"
+                    Log.w(TAG, msg)
+                    CrashLogger.logError(TAG, msg, IllegalStateException(msg))
+                }
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    val msg = "Playback suppressed: reason=$playbackSuppressionReason (3 = unsuitable audio output, 1 = transient audio focus loss) | pos=${player.currentPosition}"
+                    Log.w(TAG, msg)
+                    CrashLogger.logError(TAG, msg, IllegalStateException(msg))
+                }
             }
 
             override fun onAudioAttributesChanged(audioAttributes: AudioAttributes) {
@@ -551,7 +576,9 @@ class MusicPlayer @Inject constructor(
     fun release() {
         Log.d(TAG, "Releasing MusicPlayer")
         stopPositionUpdates()
-        scope.cancel()
+        // MusicPlayer is a @Singleton: cancelling the scope itself would leave every later
+        // scope.launch (position updates, retries, history) dead after the service restarts.
+        scope.coroutineContext.cancelChildren()
         
         try {
             player.stop()

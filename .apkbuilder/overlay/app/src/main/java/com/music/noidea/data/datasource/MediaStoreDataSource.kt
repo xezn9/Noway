@@ -48,7 +48,7 @@ class MediaStoreDataSource @Inject constructor(
             sortOrder
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                songs.add(cursor.toSong())
+                cursor.toSong().takeIf { fileExists(it.path) }?.let { songs.add(it) }
             }
         }
         songs
@@ -67,7 +67,7 @@ class MediaStoreDataSource @Inject constructor(
             sortOrder
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                songs.add(cursor.toSong())
+                cursor.toSong().takeIf { fileExists(it.path) }?.let { songs.add(it) }
             }
         }
         songs
@@ -86,7 +86,7 @@ class MediaStoreDataSource @Inject constructor(
             sortOrder
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                songs.add(cursor.toSong())
+                cursor.toSong().takeIf { fileExists(it.path) }?.let { songs.add(it) }
             }
         }
         songs
@@ -106,7 +106,7 @@ class MediaStoreDataSource @Inject constructor(
         )?.use { cursor ->
             while (cursor.moveToNext()) {
                 val song = cursor.toSong()
-                if (song.path.startsWith(folderPath)) {
+                if (song.path.startsWith(folderPath) && fileExists(song.path)) {
                     songs.add(song)
                 }
             }
@@ -200,6 +200,7 @@ class MediaStoreDataSource @Inject constructor(
             val dataColumn = cursor.getColumnIndexOrThrow(Media.DATA)
             while (cursor.moveToNext()) {
                 val path = cursor.getString(dataColumn)
+                if (!fileExists(path)) continue
                 val folder = File(path).parentFile?.path ?: continue
                 folderMap[folder] = (folderMap[folder] ?: 0) + 1
             }
@@ -228,11 +229,15 @@ class MediaStoreDataSource @Inject constructor(
             sortOrder
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                songs.add(cursor.toSong())
+                cursor.toSong().takeIf { fileExists(it.path) }?.let { songs.add(it) }
             }
         }
         songs
     }
+
+    /** MediaStore can keep stale rows for files that were deleted outside the app. */
+    private fun fileExists(path: String?): Boolean =
+        !path.isNullOrEmpty() && File(path).exists()
 
     private fun Cursor.toSong(): Song {
         val id = getLong(getColumnIndexOrThrow(Media._ID))

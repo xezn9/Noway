@@ -21,7 +21,11 @@ import com.music.noidea.domain.model.Folder
 import com.music.noidea.domain.model.Playlist
 import com.music.noidea.domain.model.Song
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -100,7 +104,8 @@ class MusicRepository @Inject constructor(
         songCacheDao.insertSongs(songEntities)
         
         // Scan artists
-        val artists = mediaStoreDataSource.getArtists()
+        val liveArtistIds = filteredSongs.mapNotNull { it.artistId }.toSet()
+        val artists = mediaStoreDataSource.getArtists().filter { it.id in liveArtistIds }
         val artistEntities = artists.map { artist ->
             ArtistCacheEntity(
                 id = artist.id,
@@ -139,7 +144,8 @@ class MusicRepository @Inject constructor(
      * Get all songs from cache (fast)
      */
     fun getAllSongsFlow(): Flow<List<Song>> = songCacheDao.getAllSongs()
-        .map { entities -> entities.map { it.toSong() } }
+        .map { entities -> entities.existing().map { it.toSong() } }
+        .flowOn(Dispatchers.IO)
     
     /**
      * Get all songs from cache synchronously
@@ -152,57 +158,71 @@ class MusicRepository @Inject constructor(
         }
         
         val entities = songCacheDao.getAllSongs().first()
-        return entities.map { it.toSong() }
+        return withContext(Dispatchers.IO) { entities.existing().map { it.toSong() } }
     }
     
     /**
      * Get songs by album from cache
      */
     fun getSongsByAlbumFlow(albumId: Long): Flow<List<Song>> = songCacheDao.getSongsByAlbum(albumId)
-        .map { entities -> entities.map { it.toSong() } }
+        .map { entities -> entities.existing().map { it.toSong() } }
+        .flowOn(Dispatchers.IO)
     
     /**
      * Get songs by artist from cache
      */
     fun getSongsByArtistFlow(artistId: Long): Flow<List<Song>> = songCacheDao.getSongsByArtist(artistId)
-        .map { entities -> entities.map { it.toSong() } }
+        .map { entities -> entities.existing().map { it.toSong() } }
+        .flowOn(Dispatchers.IO)
     
     /**
      * Get songs by folder from cache
      */
     fun getSongsByFolderFlow(folderPath: String): Flow<List<Song>> = songCacheDao.getSongsByFolder(folderPath)
-        .map { entities -> entities.map { it.toSong() } }
+        .map { entities -> entities.existing().map { it.toSong() } }
+        .flowOn(Dispatchers.IO)
     
     /**
      * Search songs from cache
      */
     fun searchSongsFlow(query: String): Flow<List<Song>> = songCacheDao.searchSongs(query)
-        .map { entities -> entities.map { it.toSong() } }
+        .map { entities -> entities.existing().map { it.toSong() } }
+        .flowOn(Dispatchers.IO)
     
     // Legacy methods for backward compatibility
     suspend fun getSongsByAlbum(albumId: Long): List<Song> {
         val entities = songCacheDao.getSongsByAlbum(albumId).first()
-        return entities.map { it.toSong() }
+        return withContext(Dispatchers.IO) { entities.existing().map { it.toSong() } }
     }
     
     suspend fun getSongsByArtist(artistId: Long): List<Song> {
         val entities = songCacheDao.getSongsByArtist(artistId).first()
-        return entities.map { it.toSong() }
+        return withContext(Dispatchers.IO) { entities.existing().map { it.toSong() } }
     }
     
     suspend fun getSongsByFolder(folderPath: String): List<Song> {
         val entities = songCacheDao.getSongsByFolder(folderPath).first()
-        return entities.map { it.toSong() }
+        return withContext(Dispatchers.IO) { entities.existing().map { it.toSong() } }
     }
     
     suspend fun searchSongs(query: String): List<Song> {
         val entities = songCacheDao.searchSongs(query).first()
-        return entities.map { it.toSong() }
+        return withContext(Dispatchers.IO) { entities.existing().map { it.toSong() } }
     }
     
     // ==================== Albums ====================
     
-    suspend fun getAlbums(): List<Album> = mediaStoreDataSource.getAlbums()
+    suspend fun getAlbums(): List<Album> {
+        // MediaStore keeps albums (like "Convx") alive after their files are deleted,
+        // so keep only albums that still contain at least one existing song.
+        val liveCounts = mediaStoreDataSource.getAllSongs()
+            .mapNotNull { it.albumId }
+            .groupingBy { it }
+            .eachCount()
+        return mediaStoreDataSource.getAlbums().mapNotNull { album ->
+            liveCounts[album.id]?.let { album.copy(numberOfSongs = it) }
+        }
+    }
 
     // ==================== Artists ====================
     
@@ -392,6 +412,9 @@ class MusicRepository @Inject constructor(
     
     // ==================== Private Helpers ====================
     
+    private fun List<SongCacheEntity>.existing(): List<SongCacheEntity> =
+        filter { it.path.isNotEmpty() && File(it.path).exists() }
+
     private fun filterExcludedFolders(songs: List<Song>, excludedFolders: Set<String>): List<Song> {
         if (excludedFolders.isEmpty()) return songs
         return songs.filter { song ->
