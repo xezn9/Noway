@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.music.innertube"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         // Same minSdk as the app (Revive = 24). Java 8+ APIs used by NewPipeExtractor
@@ -20,21 +20,23 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
 dependencies {
-    // Ktor 3.0.x is the last line built with Kotlin 2.0.x, which is what Revive uses.
-    // (Convx uses 3.4.0 together with Kotlin 2.3 -- that would NOT compile here.)
+    // Ktor 3.0.x (older line, still readable by the newer Kotlin compiler used now).
     val ktorVersion = "3.0.3"
     implementation("io.ktor:ktor-client-core:$ktorVersion")
     implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
     implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
     implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
     implementation("io.ktor:ktor-client-encoding:$ktorVersion")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.brotli:dec:0.1.2")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.25.2")
 
