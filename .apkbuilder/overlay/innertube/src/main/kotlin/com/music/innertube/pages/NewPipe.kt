@@ -169,9 +169,13 @@ object NewPipeExtractor {
         return newPipeUtils?.getStreamUrl(format, videoId)
     }
 
-    fun newPipePlayer(videoId: String): List<Pair<Int, String>> {
+    fun newPipePlayer(videoId: String): List<Pair<Int, String>> =
+        newPipePlayerResult(videoId).getOrDefault(emptyList())
+
+    /** Same as [newPipePlayer] but keeps the failure (e.g. YouTube's "confirm you're not a bot"). */
+    fun newPipePlayerResult(videoId: String): Result<List<Pair<Int, String>>> {
         init()
-        return try {
+        return runCatching {
             val streamInfo = StreamInfo.getInfo(
                 NewPipe.getService(0),
                 "https://www.youtube.com/watch?v=$videoId"
@@ -180,9 +184,6 @@ object NewPipeExtractor {
             streamsList.mapNotNull {
                 (it.itagItem?.id ?: return@mapNotNull null) to it.content
             }
-        } catch (e: Exception) {
-            // Don't print stack trace - caller handles errors
-            emptyList()
         }
     }
 }

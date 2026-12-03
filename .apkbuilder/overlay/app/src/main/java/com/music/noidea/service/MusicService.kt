@@ -223,6 +223,11 @@ class MusicPlayer @Inject constructor(
             .setUseLazyPreparation(true)
             .build()
             .also { exoPlayer ->
+                // Audio app: if an online fallback is a muxed video file, only play its audio.
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
                 _player = exoPlayer
                 setupPlayer(exoPlayer)
                 Log.d(TAG, "ExoPlayer created successfully")

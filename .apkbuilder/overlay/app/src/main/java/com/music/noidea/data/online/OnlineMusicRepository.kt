@@ -208,6 +208,10 @@ class OnlineMusicRepository @Inject constructor() {
         runCatching {
             val failures = mutableListOf<String>()
 
+            // Without visitorData every request looks like a brand-new anonymous bot, which makes
+            // YouTube's "Sign in to confirm you're not a bot" check much more likely.
+            ensureVisitorData()
+
             val preferred = lastGoodClient
             val clients = STREAM_CLIENTS
                 .filter { clientKey(it) !in excludeClients }
@@ -291,7 +295,9 @@ class OnlineMusicRepository @Inject constructor() {
 
             // Last resort: let NewPipeExtractor work the URLs out on its own.
             if (NEWPIPE_KEY !in excludeClients) {
-                val byItag = NewPipeExtractor.newPipePlayer(videoId).toMap()
+                val newPipe = NewPipeExtractor.newPipePlayerResult(videoId)
+                newPipe.exceptionOrNull()?.let { failures += "NewPipe: ${it.javaClass.simpleName}: ${it.message?.take(120)}" }
+                val byItag = newPipe.getOrDefault(emptyList()).toMap()
                 for ((itag, mime) in FALLBACK_AUDIO_ITAGS) {
                     val url = byItag[itag] ?: continue
                     val status = probe(url, YouTubeClient.USER_AGENT_WEB)
@@ -312,13 +318,27 @@ class OnlineMusicRepository @Inject constructor() {
                     }
                     failures += "NewPipe itag=$itag: HTTP $status"
                 }
-                if (byItag.isEmpty()) failures += "NewPipe: no streams"
+                if (byItag.isNotEmpty()) failures += "NewPipe offered itags ${byItag.keys}, none playable"
             }
 
             throw IllegalStateException(
                 "No playable audio stream for $videoId. Tried: " + failures.joinToString(" | ")
             )
         }.onFailure { Log.w(TAG, "getStream($videoId) failed: ${it.message}") }
+    }
+
+    @Volatile private var visitorDataTried = false
+
+    /** Fetches YouTube's guest visitorData once and attaches it to every later request. */
+    private suspend fun ensureVisitorData() {
+        if (YouTube.visitorData != null || visitorDataTried) return
+        visitorDataTried = true
+        YouTube.refreshVisitorData()
+            .onSuccess { Log.i(TAG, "visitorData set") }
+            .onFailure {
+                visitorDataTried = false   // try again next time (e.g. no network right now)
+                Log.w(TAG, "visitorData fetch failed: ${it.message}")
+            }
     }
 
     /** Call when a stream from [clientKey] failed during playback, so it isn't tried first next time. */
@@ -438,13 +458,17 @@ class OnlineMusicRepository @Inject constructor() {
             YouTubeClient.ANDROID_CREATOR,
         )
 
-        /** itag -> mime type, best first: Opus 160k, AAC 128k, Opus 70k, Opus 50k, AAC 48k. */
+        /** itag -> mime type, best first: Opus 160k, AAC 128k, Opus 70k, Opus 50k, AAC 48k, then muxed MP4. */
         val FALLBACK_AUDIO_ITAGS: List<Pair<Int, String>> = listOf(
             251 to "audio/webm; codecs=\"opus\"",
             140 to "audio/mp4; codecs=\"mp4a.40.2\"",
             250 to "audio/webm; codecs=\"opus\"",
             249 to "audio/webm; codecs=\"opus\"",
             139 to "audio/mp4; codecs=\"mp4a.40.5\"",
+            // Progressive MP4 (360p/720p video + AAC audio). Heavier, but YouTube hands these out
+            // when it refuses the audio-only formats. The video track is disabled in the player.
+            18 to "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+            22 to "video/mp4; codecs=\"avc1.64001F, mp4a.40.2\"",
         )
     }
 }
