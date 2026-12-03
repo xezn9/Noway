@@ -140,8 +140,8 @@ class MediaStoreDataSource @Inject constructor(
                 albums.add(
                     Album(
                         id = id,
-                        name = cursor.getString(albumColumn) ?: "Unknown Album",
-                        artist = cursor.getString(artistColumn) ?: "Unknown Artist",
+                        name = cursor.getString(albumColumn) ?: "ألبوم غير معروف",
+                        artist = cursor.getString(artistColumn) ?: "فنان غير معروف",
                         albumArtUri = getAlbumArtUri(id).toString(),
                         numberOfSongs = cursor.getInt(songCountColumn)
                     )
@@ -176,7 +176,7 @@ class MediaStoreDataSource @Inject constructor(
                 artists.add(
                     Artist(
                         id = cursor.getLong(idColumn),
-                        name = cursor.getString(artistColumn) ?: "Unknown Artist",
+                        name = cursor.getString(artistColumn) ?: "فنان غير معروف",
                         numberOfAlbums = cursor.getInt(albumCountColumn),
                         numberOfSongs = cursor.getInt(trackCountColumn)
                     )
@@ -254,8 +254,8 @@ class MediaStoreDataSource @Inject constructor(
         return Song(
             id = id,
             title = getString(getColumnIndexOrThrow(Media.TITLE)) ?: "Unknown",
-            artist = getString(getColumnIndexOrThrow(Media.ARTIST)) ?: "Unknown Artist",
-            album = getString(getColumnIndexOrThrow(Media.ALBUM)) ?: "Unknown Album",
+            artist = getString(getColumnIndexOrThrow(Media.ARTIST)) ?: "فنان غير معروف",
+            album = getString(getColumnIndexOrThrow(Media.ALBUM)) ?: "ألبوم غير معروف",
             albumId = albumId,
             artistId = artistId,
             duration = getLong(getColumnIndexOrThrow(Media.DURATION)),

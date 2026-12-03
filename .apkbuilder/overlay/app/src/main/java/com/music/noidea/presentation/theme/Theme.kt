@@ -17,7 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
@@ -183,12 +185,15 @@ fun ReviveTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = AppleMusicTypography,
-        shapes = AppleMusicShapes,
-        content = content
-    )
+    // The app is Arabic-only, so the layout is always right-to-left
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = AppleMusicTypography,
+            shapes = AppleMusicShapes,
+            content = content
+        )
+    }
 }
 
 // MARK: - Color Animation

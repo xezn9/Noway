@@ -630,7 +630,7 @@ private fun AnimatedEmptyState(
         Spacer(modifier = Modifier.height(24.dp))
         Text(
             text = if (isSearching) {
-                "未找到与 \"$searchQuery\" 相关的结果"
+                stringResource(R.string.no_results_found, searchQuery)
             } else {
                 stringResource(R.string.no_songs_found)
             },
@@ -641,9 +641,9 @@ private fun AnimatedEmptyState(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = if (isSearching) {
-                "尝试其他关键词"
+                stringResource(R.string.try_other_keywords)
             } else {
-                "设备上未找到音乐文件"
+                stringResource(R.string.no_songs_description)
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -1,213 +1,255 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Revive</string>
-    
+
     <!-- Navigation -->
-    <string name="home">首页</string>
-    <string name="playlists">播放列表</string>
-    <string name="settings">设置</string>
-    <string name="search">搜索</string>
-    
+    <string name="home">الرئيسية</string>
+    <string name="playlists">قوائم التشغيل</string>
+    <string name="settings">الإعدادات</string>
+    <string name="search">بحث</string>
+
     <!-- Common -->
-    <string name="songs">首歌曲</string>
-    <string name="albums">张专辑</string>
-    <string name="artists">位艺术家</string>
-    <string name="folders">文件夹</string>
-    <string name="all_songs">全部歌曲</string>
-    <string name="see_all">查看全部</string>
-    <string name="back">返回</string>
-    <string name="cancel">取消</string>
-    <string name="save">保存</string>
-    <string name="delete">删除</string>
-    <string name="create">创建</string>
-    <string name="rename">重命名</string>
-    <string name="more_options">更多选项</string>
-    <string name="play_all">播放全部</string>
-    <string name="shuffle">随机播放</string>
-    <string name="unknown_title">未知标题</string>
-    <string name="unknown_artist">未知艺术家</string>
-    
+    <string name="songs">أغنية</string>
+    <string name="albums">ألبوم</string>
+    <string name="artists">فنان</string>
+    <string name="folders">المجلدات</string>
+    <string name="all_songs">كل الأغاني</string>
+    <string name="see_all">عرض الكل</string>
+    <string name="back">رجوع</string>
+    <string name="cancel">إلغاء</string>
+    <string name="save">حفظ</string>
+    <string name="delete">حذف</string>
+    <string name="create">إنشاء</string>
+    <string name="rename">إعادة تسمية</string>
+    <string name="more_options">خيارات أخرى</string>
+    <string name="play_all">تشغيل الكل</string>
+    <string name="shuffle">تشغيل عشوائي</string>
+    <string name="unknown_title">عنوان غير معروف</string>
+    <string name="unknown_artist">فنان غير معروف</string>
+    <string name="close">إغلاق</string>
+    <string name="collapse">طيّ</string>
+    <string name="expand">توسيع</string>
+
     <!-- Sort -->
-    <string name="sort">排序</string>
-    <string name="sort_by_title">按标题</string>
-    <string name="sort_by_artist">按艺术家</string>
-    <string name="sort_by_album">按专辑</string>
-    <string name="sort_by_duration">按时长</string>
-    <string name="sort_by_date_added">按添加日期</string>
-    
+    <string name="sort">ترتيب</string>
+    <string name="sort_by_title">حسب العنوان</string>
+    <string name="sort_by_artist">حسب الفنان</string>
+    <string name="sort_by_album">حسب الألبوم</string>
+    <string name="sort_by_duration">حسب المدة</string>
+    <string name="sort_by_date_added">حسب تاريخ الإضافة</string>
+
     <!-- Player -->
-    <string name="playing">正在播放</string>
-    <string name="play">播放</string>
-    <string name="pause">暂停</string>
-    <string name="next">下一首</string>
-    <string name="previous">上一首</string>
-    <string name="repeat">循环模式</string>
-    <string name="queue">播放队列</string>
-    
+    <string name="playing">قيد التشغيل</string>
+    <string name="play">تشغيل</string>
+    <string name="pause">إيقاف مؤقت</string>
+    <string name="next">التالي</string>
+    <string name="previous">السابق</string>
+    <string name="repeat">وضع التكرار</string>
+    <string name="queue">قائمة الانتظار</string>
+
     <!-- Playlist -->
-    <string name="create_playlist">创建播放列表</string>
-    <string name="playlist_name">播放列表名称</string>
-    <string name="rename_playlist">重命名播放列表</string>
-    <string name="delete_playlist">删除播放列表</string>
-    <string name="delete_playlist_confirmation">确定要删除播放列表 "%1$s" 吗？</string>
-    <string name="no_playlists">暂无播放列表</string>
-    <string name="create_first_playlist">创建第一个播放列表</string>
-    <string name="favorites">我的收藏</string>
-    <string name="recently_played">最近播放</string>
-    <string name="add_to_playlist">添加到播放列表</string>
-    <string name="add_to_queue">添加到队列</string>
-    <string name="create_new_playlist">创建新播放列表</string>
-    
+    <string name="create_playlist">إنشاء قائمة تشغيل</string>
+    <string name="playlist_name">اسم قائمة التشغيل</string>
+    <string name="rename_playlist">إعادة تسمية قائمة التشغيل</string>
+    <string name="delete_playlist">حذف قائمة التشغيل</string>
+    <string name="delete_playlist_confirmation">هل أنت متأكد من حذف قائمة التشغيل \"%1$s\"؟</string>
+    <string name="no_playlists">لا توجد قوائم تشغيل</string>
+    <string name="create_first_playlist">أنشئ أول قائمة تشغيل</string>
+    <string name="organize_favorites">رتّب أغانيك المفضلة في مكان واحد</string>
+    <string name="smart_categories">تصنيفات ذكية</string>
+    <string name="my_playlists">قوائم التشغيل الخاصة بي</string>
+    <string name="favorites">المفضلة</string>
+    <string name="recently_played">شُغّلت مؤخرًا</string>
+    <string name="add_to_playlist">إضافة إلى قائمة تشغيل</string>
+    <string name="add_to_queue">إضافة إلى قائمة الانتظار</string>
+    <string name="create_new_playlist">إنشاء قائمة تشغيل جديدة</string>
+
     <!-- Song menu -->
-    <string name="add_to_favorites">添加到收藏</string>
-    <string name="remove_from_favorites">从收藏中移除</string>
-    <string name="go_to_album">转到专辑</string>
-    <string name="go_to_artist">转至艺术家</string>
-    <string name="share">分享</string>
-    
+    <string name="add_to_favorites">إضافة إلى المفضلة</string>
+    <string name="remove_from_favorites">إزالة من المفضلة</string>
+    <string name="go_to_album">الانتقال إلى الألبوم</string>
+    <string name="go_to_artist">الانتقال إلى الفنان</string>
+    <string name="share">مشاركة</string>
+
     <!-- Song Detail -->
-    <string name="song_info">歌曲信息</string>
-    <string name="duration">时长</string>
-    <string name="album">专辑</string>
-    <string name="artist">艺术家</string>
-    <string name="file_name">文件名</string>
-    <string name="file_path">文件路径</string>
-    <string name="file_size">文件大小</string>
-    <string name="date_added">添加日期</string>
-    <string name="audio_quality">音质</string>
-    <string name="bitrate">比特率</string>
-    <string name="sample_rate">采样率</string>
-    
+    <string name="song_info">معلومات الأغنية</string>
+    <string name="duration">المدة</string>
+    <string name="album">الألبوم</string>
+    <string name="artist">الفنان</string>
+    <string name="file_name">اسم الملف</string>
+    <string name="file_path">مسار الملف</string>
+    <string name="file_size">حجم الملف</string>
+    <string name="date_added">تاريخ الإضافة</string>
+    <string name="audio_quality">جودة الصوت</string>
+    <string name="bitrate">معدل البت</string>
+    <string name="sample_rate">معدل العيّنة</string>
+
     <!-- Search -->
-    <string name="search_songs">搜索歌曲</string>
-    <string name="search_hint">搜索歌曲、专辑、艺术家</string>
-    <string name="no_results_found">未找到与 "%1$s" 相关的结果</string>
-    <string name="clear">清除</string>
-    
+    <string name="search_songs">البحث عن أغاني</string>
+    <string name="search_hint">ابحث عن أغنية أو ألبوم أو فنان</string>
+    <string name="no_results_found">لا توجد نتائج لـ \"%1$s\"</string>
+    <string name="try_other_keywords">جرّب كلمات بحث أخرى</string>
+    <string name="clear">مسح</string>
+
     <!-- Settings -->
-    <string name="appearance">外观</string>
-    <string name="theme">主题</string>
-    <string name="choose_theme">选择主题</string>
-    <string name="use_dynamic_colors">使用动态颜色</string>
-    <string name="audio">音频</string>
-    <string name="audio_focus">音频焦点</string>
-    <string name="audio_focus_description">当其他应用播放音频时自动暂停</string>
+    <string name="appearance">المظهر</string>
+    <string name="theme">السمة</string>
+    <string name="choose_theme">اختر السمة</string>
+    <string name="theme_system">النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="use_dynamic_colors">استخدام الألوان الديناميكية</string>
+    <string name="audio">الصوت</string>
+    <string name="audio_focus">تركيز الصوت</string>
+    <string name="audio_focus_description">إيقاف التشغيل مؤقتًا تلقائيًا عند تشغيل صوت من تطبيق آخر</string>
     <!-- Library section -->
-    <string name="library">媒体库</string>
-    <string name="scan_music_library">扫描音乐库</string>
-    <string name="scan_music_library_description">重新扫描设备上的音乐文件</string>
-    <string name="scanning_started">正在扫描音乐库...</string>
-    <string name="scanning">正在扫描...</string>
-    <string name="manage_folders">管理文件夹</string>
-    <string name="manage_folders_description">选择要包含或排除的文件夹</string>
-    <string name="folder_manager_hint">关闭的文件夹中的歌曲将不会在音乐库中显示</string>
-    <string name="no_folders_found">未找到包含音乐的文件夹</string>
-    <string name="done">完成</string>
-    <string name="data">数据</string>
-    <string name="clear_recent_history">清除最近播放记录</string>
-    <string name="clear_recent_history_confirmation">确定要清除所有最近播放记录吗？</string>
-    <string name="history_cleared">最近播放记录已清除</string>
-    
+    <string name="library">المكتبة</string>
+    <string name="scan_music_library">فحص مكتبة الموسيقى</string>
+    <string name="scan_music_library_description">إعادة فحص ملفات الموسيقى على الجهاز</string>
+    <string name="scanning_started">جارٍ فحص مكتبة الموسيقى...</string>
+    <string name="scanning">جارٍ الفحص...</string>
+    <string name="manage_folders">إدارة المجلدات</string>
+    <string name="manage_folders_description">اختر المجلدات التي تريد تضمينها أو استثناءها</string>
+    <string name="folder_manager_hint">الأغاني الموجودة في المجلدات المعطّلة لن تظهر في المكتبة</string>
+    <string name="no_folders_found">لم يتم العثور على مجلدات تحتوي على موسيقى</string>
+    <string name="done">تم</string>
+    <string name="data">البيانات</string>
+    <string name="clear_recent_history">مسح سجل التشغيل الأخير</string>
+    <string name="clear_recent_history_confirmation">هل أنت متأكد من مسح كل سجل التشغيل الأخير؟</string>
+    <string name="history_cleared">تم مسح سجل التشغيل الأخير</string>
+
     <!-- Notification -->
-    <string name="notification_channel_name">音乐播放</string>
-    <string name="notification_channel_description">音乐播放控制通知</string>
-    
+    <string name="notification_channel_name">تشغيل الموسيقى</string>
+    <string name="notification_channel_description">إشعارات التحكم بتشغيل الموسيقى</string>
+
     <!-- Permissions -->
-    <string name="permission_required">需要权限</string>
-    <string name="storage_permission_description">需要存储权限才能访问您的音乐文件</string>
-    <string name="grant_permission">授予权限</string>
-    
+    <string name="permission_required">الإذن مطلوب</string>
+    <string name="storage_permission_description">نحتاج إذن التخزين للوصول إلى ملفات الموسيقى الخاصة بك</string>
+    <string name="grant_permission">منح الإذن</string>
+
     <!-- Empty states -->
-    <string name="no_songs">暂无歌曲</string>
-    <string name="no_songs_found">未找到歌曲</string>
-    <string name="no_songs_description">设备上未找到音乐文件</string>
-    <string name="refresh">刷新</string>
-    <string name="playlist_empty">播放列表为空</string>
-    <string name="no_favorites">暂无收藏歌曲</string>
-    <string name="no_recent_songs">暂无最近播放记录</string>
-    <string name="clear_history">清除历史记录</string>
-    <string name="clear_history_confirmation">确定要清除所有最近播放记录吗？</string>
-    <string name="remove_from_playlist">从播放列表移除</string>
-    
+    <string name="no_songs">لا توجد أغاني</string>
+    <string name="no_songs_found">لم يتم العثور على أغاني</string>
+    <string name="no_songs_description">لم يتم العثور على ملفات موسيقى على الجهاز</string>
+    <string name="refresh">تحديث</string>
+    <string name="playlist_empty">قائمة التشغيل فارغة</string>
+    <string name="no_favorites">لا توجد أغاني مفضلة</string>
+    <string name="no_recent_songs">لا يوجد سجل تشغيل حديث</string>
+    <string name="clear_history">مسح السجل</string>
+    <string name="clear_history_confirmation">هل أنت متأكد من مسح كل سجل التشغيل الأخير؟</string>
+    <string name="remove_from_playlist">إزالة من قائمة التشغيل</string>
+
+    <!-- History screen -->
+    <string name="listening_history">سجل الاستماع</string>
+    <string name="clear_all">مسح الكل</string>
+    <string name="history_empty">لا يوجد سجل استماع</string>
+    <string name="history_empty_description">بعد أن تبدأ بالاستماع إلى الموسيقى سيظهر سجل استماعك هنا</string>
+    <string name="history_total_songs">إجمالي %1$d أغنية</string>
+
     <!-- Player additional -->
-    <string name="added_to_playlist">已添加到播放列表</string>
-    <string name="playlist_created">播放列表已创建</string>
-    <string name="sleep_timer">睡眠定时器</string>
-    <string name="equalizer">均衡器</string>
-    <string name="queue_empty">播放队列为空</string>
-    <string name="remove">移除</string>
-    
+    <string name="added_to_playlist">تمت الإضافة إلى قائمة التشغيل</string>
+    <string name="playlist_created">تم إنشاء قائمة التشغيل</string>
+    <string name="sleep_timer">مؤقت النوم</string>
+    <string name="equalizer">المعادل الصوتي</string>
+    <string name="queue_empty">قائمة الانتظار فارغة</string>
+    <string name="remove">إزالة</string>
+
     <!-- Lyrics -->
-    <string name="lyrics">歌词</string>
-    <string name="show_lyrics">显示歌词</string>
-    <string name="show_album_art">显示专辑封面</string>
-    <string name="no_lyrics">暂无歌词</string>
-    <string name="no_lyrics_description">尝试添加 .lrc 文件或从在线获取</string>
-    <string name="refresh_lyrics">刷新歌词</string>
-    <string name="lyrics_settings">歌词设置</string>
-    <string name="lyrics_font_size">歌词字体大小</string>
-    <string name="show_translation">显示翻译歌词</string>
-    <string name="auto_scroll">自动滚动</string>
-    <string name="lyrics_display_style">歌词显示样式</string>
-    <string name="lyrics_centered">居中显示</string>
-    <string name="lyrics_left_aligned">左对齐</string>
-    <string name="enable_glow_effect">启用辉光效果</string>
-    <string name="glow_effect_description">当前歌词行发光特效</string>
-    <string name="enable_karaoke_effect">启用卡拉 OK 渐变</string>
-    <string name="karaoke_effect_description">歌词随进度渐变填色 (逐字/逐行)</string>
-    <string name="lyrics_source">歌词来源</string>
-    <string name="lyrics_source_embedded">内嵌歌词</string>
-    <string name="lyrics_source_local">本地文件</string>
-    <string name="lyrics_source_online">在线歌词</string>
-    
+    <string name="lyrics">الكلمات</string>
+    <string name="show_lyrics">إظهار الكلمات</string>
+    <string name="show_album_art">إظهار غلاف الألبوم</string>
+    <string name="no_lyrics">لا توجد كلمات</string>
+    <string name="no_lyrics_description">جرّب إضافة ملف .lrc أو جلب الكلمات من الإنترنت</string>
+    <string name="refresh_lyrics">تحديث الكلمات</string>
+    <string name="lyrics_settings">إعدادات الكلمات</string>
+    <string name="lyrics_font_size">حجم خط الكلمات</string>
+    <string name="show_translation">إظهار ترجمة الكلمات</string>
+    <string name="auto_scroll">التمرير التلقائي</string>
+    <string name="lyrics_display_style">نمط عرض الكلمات</string>
+    <string name="lyrics_centered">توسيط</string>
+    <string name="lyrics_left_aligned">محاذاة لليسار</string>
+    <string name="enable_glow_effect">تفعيل تأثير التوهج</string>
+    <string name="glow_effect_description">توهج في سطر الكلمات الحالي</string>
+    <string name="enable_karaoke_effect">تفعيل تدرج الكاريوكي</string>
+    <string name="karaoke_effect_description">تتلوّن الكلمات تدريجيًا مع تقدم الأغنية (كلمة بكلمة / سطر بسطر)</string>
+    <string name="lyrics_source">مصدر الكلمات</string>
+    <string name="lyrics_source_embedded">كلمات مدمجة</string>
+    <string name="lyrics_source_local">ملف محلي</string>
+    <string name="lyrics_source_online">كلمات من الإنترنت</string>
+    <string name="enable_haptic_feedback">تفعيل الاهتزاز التفاعلي</string>
+    <string name="haptic_feedback_description">اهتزاز عند تغيّر سطر الكلمات وعند النقر</string>
+    <string name="enable_blur_effect">تفعيل تأثير الضبابية</string>
+    <string name="blur_effect_description">تظهر أسطر الكلمات غير النشطة بتأثير ضبابي</string>
+    <string name="fullscreen_lyrics_button">زر الكلمات بملء الشاشة</string>
+    <string name="fullscreen_lyrics_button_description">إظهار زر التبديل إلى الكلمات بملء الشاشة في المشغّل</string>
+    <string name="shader_effect">تأثير الشيدر</string>
+    <string name="shader_effect_description">إضافة تدرج متدفق لسطر الكلمات النشط</string>
+    <string name="balanced_lines">موازنة أسطر الكلمات ذكيًا</string>
+    <string name="balanced_lines_description">ضبط عرض الأسطر والمسافات تلقائيًا بحسب محتوى الكلمات ولغتها لمظهر أجمل</string>
+
+    <!-- Car Bluetooth -->
+    <string name="car_bluetooth">بلوتوث السيارة</string>
+    <string name="car_bluetooth_lyrics">عرض الكلمات على بلوتوث السيارة</string>
+    <string name="car_bluetooth_lyrics_description">إرسال الكلمات المتزامنة إلى نظام السيارة عبر البلوتوث</string>
+
     <!-- Player settings -->
-    <string name="playback_settings">播放设置</string>
-    <string name="fade_in_out">淡入淡出</string>
-    <string name="fade_in_out_description">歌曲开始和结束时淡入淡出效果</string>
-    <string name="gapless_playback">无缝播放</string>
-    <string name="gapless_playback_description">消除歌曲之间的静音间隔</string>
-    <string name="volume_normalization">音量均衡</string>
-    <string name="volume_normalization_description">自动调整所有歌曲的音量</string>
-    <string name="playback_speed">播放速度</string>
-    <string name="skip_silence">跳过静音</string>
-    <string name="skip_silence_description">自动跳过歌曲中的静音部分</string>
-    
+    <string name="playback_settings">إعدادات التشغيل</string>
+    <string name="fade_in_out">تلاشي تدريجي</string>
+    <string name="fade_in_out_description">تأثير تلاشي عند بداية الأغنية ونهايتها</string>
+    <string name="gapless_playback">تشغيل بدون فواصل</string>
+    <string name="gapless_playback_description">إزالة الصمت بين الأغاني</string>
+    <string name="volume_normalization">توحيد مستوى الصوت</string>
+    <string name="volume_normalization_description">ضبط مستوى صوت كل الأغاني تلقائيًا</string>
+    <string name="playback_speed">سرعة التشغيل</string>
+    <string name="skip_silence">تخطي الصمت</string>
+    <string name="skip_silence_description">تخطي الأجزاء الصامتة في الأغاني تلقائيًا</string>
+
     <!-- Notification settings -->
-    <string name="notification_settings">通知与锁屏</string>
-    <string name="show_notification">显示通知</string>
-    <string name="show_on_lock_screen">锁屏显示</string>
-    <string name="show_on_lock_screen_description">在锁屏界面显示播放控制</string>
-    <string name="floating_lyrics">悬浮歌词</string>
-    <string name="floating_lyrics_description">在其他应用上方显示歌词</string>
-    <string name="notification_lyrics">通知栏歌词</string>
-    <string name="notification_lyrics_description">在通知栏显示当前歌词</string>
-    
+    <string name="notification_settings">الإشعارات وشاشة القفل</string>
+    <string name="show_notification">إظهار الإشعار</string>
+    <string name="show_on_lock_screen">إظهار على شاشة القفل</string>
+    <string name="show_on_lock_screen_description">إظهار أزرار التحكم بالتشغيل على شاشة القفل</string>
+    <string name="floating_lyrics">الكلمات العائمة</string>
+    <string name="floating_lyrics_description">إظهار الكلمات فوق التطبيقات الأخرى</string>
+    <string name="notification_lyrics">الكلمات في الإشعار</string>
+    <string name="notification_lyrics_description">إظهار الكلمات الحالية في شريط الإشعارات</string>
+
     <!-- Storage settings -->
-    <string name="storage_settings">存储与缓存</string>
-    <string name="clear_cache">清除缓存</string>
-    <string name="clear_cache_description">清除临时文件和歌词缓存</string>
-    <string name="cache_size">缓存大小</string>
-    <string name="cache_cleared">缓存已清除</string>
-    <string name="lyrics_cache">歌词缓存</string>
-    <string name="clear_lyrics_cache">清除歌词缓存</string>
-    <string name="lyrics_cache_cleared">歌词缓存已清除</string>
-    
+    <string name="storage_settings">التخزين والذاكرة المؤقتة</string>
+    <string name="clear_cache">مسح الذاكرة المؤقتة</string>
+    <string name="clear_cache_description">مسح الملفات المؤقتة وذاكرة الكلمات المؤقتة</string>
+    <string name="cache_size">حجم الذاكرة المؤقتة</string>
+    <string name="cache_cleared">تم مسح الذاكرة المؤقتة</string>
+    <string name="lyrics_cache">ذاكرة الكلمات المؤقتة</string>
+    <string name="clear_lyrics_cache">مسح ذاكرة الكلمات المؤقتة</string>
+    <string name="lyrics_cache_cleared">تم مسح ذاكرة الكلمات المؤقتة</string>
+
     <!-- Crash Report -->
-    <string name="crash_report_title">应用程序崩溃</string>
-    <string name="crash_report_subtitle">很抱歉，应用程序遇到了问题并意外退出。以下是崩溃日志，您可以复制或保存它以便排查问题。</string>
-    <string name="crash_action_copy">复制日志</string>
-    <string name="crash_action_save">保存日志</string>
-    <string name="crash_action_restart">重新启动</string>
-    <string name="crash_action_exit">退出应用</string>
-    <string name="crash_log_copied">崩溃日志已复制到剪贴板</string>
-    <string name="crash_log_saved">崩溃日志已保存至 %1$s</string>
-    <string name="crash_log_save_failed">保存崩溃日志失败</string>
-    
+    <string name="crash_report_title">تعطّل التطبيق</string>
+    <string name="crash_report_subtitle">نعتذر، واجه التطبيق مشكلة وتوقف بشكل غير متوقع. هذا سجل التعطل، يمكنك نسخه أو حفظه لمعرفة سبب المشكلة.</string>
+    <string name="crash_action_copy">نسخ السجل</string>
+    <string name="crash_action_save">حفظ السجل</string>
+    <string name="crash_action_restart">إعادة التشغيل</string>
+    <string name="crash_action_exit">إغلاق التطبيق</string>
+    <string name="crash_log_copied">تم نسخ سجل التعطل إلى الحافظة</string>
+    <string name="crash_log_saved">تم حفظ سجل التعطل في %1$s</string>
+    <string name="crash_log_save_failed">فشل حفظ سجل التعطل</string>
+
     <!-- Home screen -->
-    <string name="featured_albums">精选专辑</string>
-    <string name="top_artists">热门歌手</string>
-    <string name="good_morning">早上好 ☀️</string>
-    <string name="good_afternoon">下午好 ☕</string>
-    <string name="good_evening">晚上好 🌆</string>
-    <string name="good_night">晚安 🌙</string>
+    <string name="featured_albums">ألبومات مميزة</string>
+    <string name="top_artists">أشهر الفنانين</string>
+    <string name="good_morning">صباح الخير ☀️</string>
+    <string name="good_afternoon">طاب يومك ☕</string>
+    <string name="good_evening">مساء الخير 🌆</string>
+    <string name="good_night">تصبح على خير 🌙</string>
+    <string name="home_recent_title">شُغّلت مؤخرًا</string>
+    <string name="home_recent_subtitle">أحدث أغانيك المفضلة</string>
+    <string name="home_top_picks_title">اختياراتنا لك</string>
+    <string name="home_top_picks_subtitle">بناءً على استماعك</string>
+    <string name="home_new_releases_title">إصدارات جديدة</string>
+    <string name="home_new_releases_subtitle">جديد من مكتبتك</string>
+    <string name="home_artists_title">فنانون تستحق المتابعة</string>
+    <string name="home_artists_subtitle">أكثر الفنانين الذين تسمعهم</string>
+    <string name="home_empty_title">ابدأ رحلتك الموسيقية</string>
+    <string name="home_empty_subtitle">أضف ملفات موسيقى إلى جهازك للبدء</string>
 </resources>

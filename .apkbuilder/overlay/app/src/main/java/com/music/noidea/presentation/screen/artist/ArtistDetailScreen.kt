@@ -227,7 +227,7 @@ fun ArtistDetailScreen(
 
 data class ArtistDetailUiState(
     val artistId: Long = 0,
-    val artistName: String = "Unknown Artist",
+    val artistName: String = "فنان غير معروف",
     val songs: List<Song> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artistImageUri: String? = null,
@@ -270,7 +270,7 @@ class ArtistDetailViewModel @Inject constructor(
                 songs = songs,
                 albums = albums,
                 isLoading = false,
-                artistName = songs.firstOrNull()?.artist ?: "Unknown Artist",
+                artistName = songs.firstOrNull()?.artist ?: "فنان غير معروف",
                 // MediaStore has no artist photo, so use the first available cover art
                 artistImageUri = songs.firstNotNullOfOrNull { it.albumArtUri }
             )

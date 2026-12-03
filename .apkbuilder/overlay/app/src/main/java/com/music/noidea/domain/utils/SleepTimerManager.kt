@@ -94,7 +94,7 @@ class SleepTimerManager @Inject constructor(
                     withContext(Dispatchers.Main) {
                         Toast.makeText(
                             context,
-                            "Sleep timer finished",
+                            "انتهى مؤقت النوم",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -209,12 +209,12 @@ data class SleepTimerState(
         get() = if (isActive) {
             val mins = remainingMinutes
             if (mins >= 60) {
-                "${mins / 60}h ${mins % 60}m"
+                "${mins / 60} س ${mins % 60} د"
             } else {
-                "${mins}m"
+                "${mins} د"
             }
         } else {
-            "Off"
+            "إيقاف"
         }
 }
 
@@ -233,15 +233,15 @@ object SleepTimerPresets {
     
     fun getDisplayText(duration: Long): String {
         return when (duration) {
-            END_OF_TRACK -> "End of Track"
-            MINUTES_15 -> "15 min"
-            MINUTES_30 -> "30 min"
-            MINUTES_45 -> "45 min"
-            MINUTES_60 -> "1 hour"
-            MINUTES_90 -> "1.5 hours"
+            END_OF_TRACK -> "نهاية المقطع"
+            MINUTES_15 -> "15 دقيقة"
+            MINUTES_30 -> "30 دقيقة"
+            MINUTES_45 -> "45 دقيقة"
+            MINUTES_60 -> "ساعة واحدة"
+            MINUTES_90 -> "ساعة ونصف"
             else -> {
                 val minutes = duration / 60_000
-                "${minutes} min"
+                "${minutes} دقيقة"
             }
         }
     }

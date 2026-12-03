@@ -71,7 +71,7 @@ fun PlaylistScreen(
                         )
                         val totalPlaylists = uiState.playlists.size
                         Text(
-                            text = if (totalPlaylists > 0) "$totalPlaylists ${stringResource(R.string.playlists)}" else "暂无播放列表",
+                            text = if (totalPlaylists > 0) "$totalPlaylists ${stringResource(R.string.playlists)}" else stringResource(R.string.no_playlists),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -116,7 +116,7 @@ fun PlaylistScreen(
             // Smart collections section
             item {
                 Text(
-                    text = "智能分类",
+                    text = stringResource(R.string.smart_categories),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
@@ -156,7 +156,7 @@ fun PlaylistScreen(
             item { 
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "我的播放列表",
+                    text = stringResource(R.string.my_playlists),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -481,14 +481,14 @@ private fun EmptyPlaylistsState(onCreateClick: () -> Unit) {
         }
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "创建你的第一个播放列表",
+            text = stringResource(R.string.create_first_playlist),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "将喜欢的歌曲组织在一起",
+            text = stringResource(R.string.organize_favorites),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -504,7 +504,7 @@ private fun EmptyPlaylistsState(onCreateClick: () -> Unit) {
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("创建播放列表")
+            Text(stringResource(R.string.create_playlist))
         }
     }
 }

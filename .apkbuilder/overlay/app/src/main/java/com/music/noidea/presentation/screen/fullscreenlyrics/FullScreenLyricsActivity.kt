@@ -86,13 +86,17 @@ class FullScreenLyricsActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         
         setContent {
-            ModernFullScreenLyrics(
-                musicPlayer = musicPlayer,
-                lyricsPreferences = lyricsPreferences,
-                playerPreferences = playerPreferences,
-                lyricRepository = lyricRepository,
-                onNavigateBack = { finish() }
-            )
+            CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl
+            ) {
+                ModernFullScreenLyrics(
+                    musicPlayer = musicPlayer,
+                    lyricsPreferences = lyricsPreferences,
+                    playerPreferences = playerPreferences,
+                    lyricRepository = lyricRepository,
+                    onNavigateBack = { finish() }
+                )
+            }
         }
     }
     
@@ -442,7 +446,7 @@ private fun ModernLyricsTopBar(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "返回",
+                            contentDescription = stringResource(R.string.back),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
@@ -566,7 +570,7 @@ private fun ModernLyricsBottomBar(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "上一首",
+                            contentDescription = stringResource(R.string.previous),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
@@ -583,7 +587,7 @@ private fun ModernLyricsBottomBar(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "暂停" else "播放",
+                            contentDescription = if (isPlaying) stringResource(R.string.pause) else stringResource(R.string.play),
                             tint = Color.White,
                             modifier = Modifier.size(32.dp)
                         )
@@ -600,7 +604,7 @@ private fun ModernLyricsBottomBar(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "下一首",
+                            contentDescription = stringResource(R.string.next),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )

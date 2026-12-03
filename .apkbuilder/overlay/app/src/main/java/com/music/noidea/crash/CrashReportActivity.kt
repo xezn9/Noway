@@ -40,7 +40,7 @@ class CrashReportActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         
-        val crashInfo = intent.getStringExtra(EXTRA_CRASH_INFO) ?: "No crash info available"
+        val crashInfo = intent.getStringExtra(EXTRA_CRASH_INFO) ?: "لا توجد معلومات عن التعطل"
         
         setContent {
             ReviveTheme {

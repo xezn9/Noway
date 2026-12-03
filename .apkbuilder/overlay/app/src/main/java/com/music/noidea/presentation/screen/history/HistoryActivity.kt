@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.music.noidea.R
 
 @AndroidEntryPoint
 class HistoryActivity : ComponentActivity() {
@@ -122,12 +124,12 @@ fun HistoryScreen(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("听歌历史") },
+                title = { Text(stringResource(R.string.listening_history)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(R.string.back)
                         )
                     }
                 },
@@ -138,7 +140,7 @@ fun HistoryScreen(
                         }) {
                             Icon(
                                 imageVector = Icons.Rounded.ClearAll,
-                                contentDescription = "清除全部",
+                                contentDescription = stringResource(R.string.clear_all),
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -180,13 +182,13 @@ fun HistoryScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "暂无听歌记录",
+                        text = stringResource(R.string.history_empty),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "开始听音乐后，这里会显示你的听歌历史",
+                        text = stringResource(R.string.history_empty_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                         maxLines = 2
@@ -215,7 +217,7 @@ fun HistoryScreen(
                         
                         // Footer with count
                         Text(
-                            text = "共 ${uiState.historyItems.size} 首歌曲",
+                            text = stringResource(R.string.history_total_songs, uiState.historyItems.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier
@@ -341,7 +343,7 @@ private fun HistoryListItem(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Delete,
-                    contentDescription = "移除",
+                    contentDescription = stringResource(R.string.remove),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )

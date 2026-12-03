@@ -115,8 +115,8 @@ fun HomeScreen(
             if (!uiState.isLoading && uiState.recentSongs.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        title = "Recently Played",
-                        subtitle = "Your recent favorites",
+                        title = stringResource(R.string.home_recent_title),
+                        subtitle = stringResource(R.string.home_recent_subtitle),
                         onSeeAllClick = onNavigateToSongs,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
@@ -136,8 +136,8 @@ fun HomeScreen(
             if (!uiState.isLoading && uiState.albums.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        title = "Top Picks for You",
-                        subtitle = "Based on your listening",
+                        title = stringResource(R.string.home_top_picks_title),
+                        subtitle = stringResource(R.string.home_top_picks_subtitle),
                         onSeeAllClick = { },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
@@ -157,8 +157,8 @@ fun HomeScreen(
             if (!uiState.isLoading && uiState.albums.size > 8) {
                 item {
                     SectionHeader(
-                        title = "New Releases",
-                        subtitle = "Fresh from your library",
+                        title = stringResource(R.string.home_new_releases_title),
+                        subtitle = stringResource(R.string.home_new_releases_subtitle),
                         onSeeAllClick = { },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
@@ -178,8 +178,8 @@ fun HomeScreen(
             if (!uiState.isLoading && uiState.artists.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        title = "Artists to Watch",
-                        subtitle = "Your top artists",
+                        title = stringResource(R.string.home_artists_title),
+                        subtitle = stringResource(R.string.home_artists_subtitle),
                         onSeeAllClick = { },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
@@ -215,7 +215,7 @@ fun HomeScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
+                    contentDescription = stringResource(R.string.search),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -341,7 +341,7 @@ private fun ListenNowHeader(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Search",
+                            text = stringResource(R.string.search),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             fontWeight = FontWeight(510)
@@ -393,7 +393,7 @@ private fun SectionHeader(
             )
         ) {
             Text(
-                text = "See All",
+                text = stringResource(R.string.see_all),
                 style = SeeAllLinkStyle,
                 fontWeight = FontWeight(510)
             )
@@ -517,7 +517,7 @@ private fun RecentSongCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Play",
+                    contentDescription = stringResource(R.string.play),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -885,7 +885,7 @@ private fun EmptyLibraryStateAppleMusic(modifier: Modifier = Modifier) {
             ) + fadeIn(animationSpec = tween(500, delayMillis = 200))
         ) {
             Text(
-                text = "Start Your Music Journey",
+                text = stringResource(R.string.home_empty_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight(700),
                 color = MaterialTheme.colorScheme.onSurface
@@ -902,7 +902,7 @@ private fun EmptyLibraryStateAppleMusic(modifier: Modifier = Modifier) {
             ) + fadeIn(animationSpec = tween(500, delayMillis = 300))
         ) {
             Text(
-                text = "Add music files to your device to begin",
+                text = stringResource(R.string.home_empty_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight(510),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -919,16 +919,16 @@ private fun getGreeting(): String {
     val hour = calendar.get(Calendar.HOUR_OF_DAY)
     
     return when (hour) {
-        in 0..4 -> "Good Night"
-        in 5..11 -> "Good Morning"
-        in 12..13 -> "Good Afternoon"
-        in 14..17 -> "Good Afternoon"
-        in 18..21 -> "Good Evening"
-        else -> "Good Night"
+        in 0..4 -> "تصبح على خير 🌙"
+        in 5..11 -> "صباح الخير ☀️"
+        in 12..13 -> "طاب يومك ☕"
+        in 14..17 -> "طاب يومك ☕"
+        in 18..21 -> "مساء الخير 🌆"
+        else -> "تصبح على خير 🌙"
     }
 }
 
 private fun getCurrentDate(): String {
-    val formatter = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault())
+    val formatter = SimpleDateFormat("EEEE، d MMMM", Locale.forLanguageTag("ar-u-nu-latn"))
     return formatter.format(Date())
 }

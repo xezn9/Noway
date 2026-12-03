@@ -181,8 +181,8 @@ class AlbumDetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 songs = songs,
                 isLoading = false,
-                albumName = songs.firstOrNull()?.album ?: "Unknown Album",
-                artistName = songs.firstOrNull()?.artist ?: "Unknown Artist",
+                albumName = songs.firstOrNull()?.album ?: "ألبوم غير معروف",
+                artistName = songs.firstOrNull()?.artist ?: "فنان غير معروف",
                 albumArtUri = songs.firstOrNull()?.albumArtUri
             )
         }

@@ -195,8 +195,8 @@ data class HistoryItem(
      */
     fun getPlayCountDisplay(): String {
         return when {
-            playCount == 1 -> "播放 1 次"
-            playCount < 100 -> "播放 $playCount 次"
+            playCount == 1 -> "شُغّلت مرة واحدة"
+            playCount < 100 -> "شُغّلت $playCount مرة"
             else -> String.format("%.1fk", playCount / 1000f)
         }
     }
@@ -209,11 +209,11 @@ data class HistoryItem(
         val diff = now - lastPlayedAt
         
         return when {
-            diff < 60_000 -> "刚刚"
-            diff < 3600_000 -> "${diff / 60_000}分钟前"
-            diff < 86400_000 -> "${diff / 3600_000}小时前"
-            diff < 604800_000 -> "${diff / 86400_000}天前"
-            else -> "${java.text.SimpleDateFormat("MM-dd", java.util.Locale.getDefault()).format(java.util.Date(lastPlayedAt))}"
+            diff < 60_000 -> "الآن"
+            diff < 3600_000 -> "منذ ${diff / 60_000} دقيقة"
+            diff < 86400_000 -> "منذ ${diff / 3600_000} ساعة"
+            diff < 604800_000 -> "منذ ${diff / 86400_000} يوم"
+            else -> "${java.text.SimpleDateFormat("MM-dd", java.util.Locale.forLanguageTag("ar-u-nu-latn")).format(java.util.Date(lastPlayedAt))}"
         }
     }
 }

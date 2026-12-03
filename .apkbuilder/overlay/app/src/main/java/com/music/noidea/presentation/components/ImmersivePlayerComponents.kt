@@ -348,7 +348,7 @@ fun AppleMusicPlaybackControls(
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
-                contentDescription = "Previous",
+                contentDescription = stringResource(R.string.previous),
                 modifier = Modifier.size(32.dp),
                 tint = MaterialTheme.colorScheme.onBackground
             )
@@ -380,7 +380,7 @@ fun AppleMusicPlaybackControls(
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
-                contentDescription = "Next",
+                contentDescription = stringResource(R.string.next),
                 modifier = Modifier.size(32.dp),
                 tint = MaterialTheme.colorScheme.onBackground
             )

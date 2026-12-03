@@ -205,8 +205,8 @@ fun SettingsScreen(
                     )
                     
                     ListItem(
-                        headlineContent = { Text("启用触感反馈") },
-                        supportingContent = { Text("歌词切换和点击时提供振动反馈") },
+                        headlineContent = { Text(stringResource(R.string.enable_haptic_feedback)) },
+                        supportingContent = { Text(stringResource(R.string.haptic_feedback_description)) },
                         leadingContent = {
                             Icon(Icons.Rounded.Vibration, contentDescription = null)
                         },
@@ -219,8 +219,8 @@ fun SettingsScreen(
                     )
                     
                     ListItem(
-                        headlineContent = { Text("启用模糊效果") },
-                        supportingContent = { Text("非活跃歌词行将显示模糊效果") },
+                        headlineContent = { Text(stringResource(R.string.enable_blur_effect)) },
+                        supportingContent = { Text(stringResource(R.string.blur_effect_description)) },
                         leadingContent = {
                             Icon(Icons.Rounded.BlurOn, contentDescription = null)
                         },
@@ -233,8 +233,8 @@ fun SettingsScreen(
                     )
                     
                     ListItem(
-                        headlineContent = { Text("全屏歌词按钮") },
-                        supportingContent = { Text("在播放器界面显示全屏歌词切换按钮") },
+                        headlineContent = { Text(stringResource(R.string.fullscreen_lyrics_button)) },
+                        supportingContent = { Text(stringResource(R.string.fullscreen_lyrics_button_description)) },
                         leadingContent = {
                             Icon(Icons.Rounded.Fullscreen, contentDescription = null)
                         },
@@ -247,8 +247,8 @@ fun SettingsScreen(
                     )
                     
                     ListItem(
-                        headlineContent = { Text("Shader 渲染效果") },
-                        supportingContent = { Text("为活跃歌词行添加流光渐变效果") },
+                        headlineContent = { Text(stringResource(R.string.shader_effect)) },
+                        supportingContent = { Text(stringResource(R.string.shader_effect_description)) },
                         leadingContent = {
                             Icon(Icons.Rounded.AutoFixHigh, contentDescription = null)
                         },
@@ -261,8 +261,8 @@ fun SettingsScreen(
                     )
                     
                     ListItem(
-                        headlineContent = { Text("智能平衡歌词行") },
-                        supportingContent = { Text("根据歌词内容和语言自动优化行宽与间距，提升视觉美感") },
+                        headlineContent = { Text(stringResource(R.string.balanced_lines)) },
+                        supportingContent = { Text(stringResource(R.string.balanced_lines_description)) },
                         leadingContent = {
                             Icon(Icons.Rounded.FormatAlignCenter, contentDescription = null)
                         },
@@ -279,13 +279,13 @@ fun SettingsScreen(
             // Car Bluetooth section (collapsible)
             item {
                 CollapsibleSettingsSection(
-                    title = "车载蓝牙",
+                    title = stringResource(R.string.car_bluetooth),
                     icon = Icons.Rounded.DirectionsCar,
                     initiallyExpanded = false
                 ) {
                     ListItem(
-                        headlineContent = { Text("车载蓝牙歌词显示") },
-                        supportingContent = { Text("通过蓝牙向车载系统发送同步歌词") },
+                        headlineContent = { Text(stringResource(R.string.car_bluetooth_lyrics)) },
+                        supportingContent = { Text(stringResource(R.string.car_bluetooth_lyrics_description)) },
                         leadingContent = {
                             Icon(Icons.Rounded.BluetoothAudio, contentDescription = null)
                         },
@@ -793,7 +793,7 @@ private fun CollapsibleSettingsSection(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ExpandLess,
-                        contentDescription = "Collapse",
+                        contentDescription = stringResource(R.string.collapse),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
@@ -805,7 +805,7 @@ private fun CollapsibleSettingsSection(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Expand",
+                        contentDescription = stringResource(R.string.expand),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp)
                     )
@@ -918,9 +918,9 @@ private fun FolderManagerDialog(
 }
 
 enum class ThemeOption(val displayName: String) {
-    SYSTEM("System"),
-    LIGHT("Light"),
-    DARK("Dark")
+    SYSTEM("النظام"),
+    LIGHT("فاتح"),
+    DARK("داكن")
 }
 
 data class SettingsUiState(

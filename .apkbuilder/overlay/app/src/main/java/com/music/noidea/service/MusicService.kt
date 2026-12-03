@@ -236,14 +236,14 @@ class MusicPlayer @Inject constructor(
 
     private fun handlePlaybackError(error: PlaybackException) {
         val errorMessage = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件未找到"
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "网络连接失败"
-            PlaybackException.ERROR_CODE_DECODING_FAILED -> "解码失败"
-            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "音频轨道初始化失败"
-            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> "音频写入失败"
-            PlaybackException.ERROR_CODE_TIMEOUT -> "播放超时"
-            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> "直播窗口超时"
-            else -> "播放错误: ${error.errorCodeName}"
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "الملف غير موجود"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "فشل الاتصال بالشبكة"
+            PlaybackException.ERROR_CODE_DECODING_FAILED -> "فشل فك الترميز"
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "فشل تهيئة المسار الصوتي"
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> "فشل كتابة الصوت"
+            PlaybackException.ERROR_CODE_TIMEOUT -> "انتهت مهلة التشغيل"
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> "انتهت مهلة البث المباشر"
+            else -> "خطأ في التشغيل: ${error.errorCodeName}"
         }
         
         _playbackError.value = errorMessage
@@ -325,7 +325,7 @@ class MusicPlayer @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Error playing song: ${song.title}", e)
             CrashLogger.logError(TAG, "Error playing song: ${song.title} | path=${song.path}", e)
-            _playbackError.value = "无法播放此歌曲"
+            _playbackError.value = "تعذّر تشغيل هذه الأغنية"
         }
     }
 

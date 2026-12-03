@@ -30,6 +30,7 @@ import com.music.noidea.service.MusicService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -173,7 +174,7 @@ fun PermissionRequestScreen(
             Spacer(modifier = Modifier.height(8.dp))
             
             Text(
-                text = "需要存储权限才能访问您的音乐文件",
+                text = stringResource(R.string.storage_permission_description),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -189,7 +190,7 @@ fun PermissionRequestScreen(
                 shape = MaterialTheme.shapes.large
             ) {
                 Text(
-                    text = "授予权限",
+                    text = stringResource(R.string.grant_permission),
                     style = MaterialTheme.typography.titleMedium
                 )
             }

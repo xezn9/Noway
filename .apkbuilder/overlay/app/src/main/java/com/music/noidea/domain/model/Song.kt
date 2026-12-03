@@ -48,24 +48,24 @@ data class Song(
 
     val formattedBitrate: String
         get() {
-            return if (bitrate > 0) "${bitrate} kbps" else "未知"
+            return if (bitrate > 0) "${bitrate} kbps" else "غير معروف"
         }
 
     val formattedChannels: String
         get() {
             return when (channelCount) {
-                1 -> "单声道"
-                2 -> "立体声"
-                6 -> "5.1 环绕声"
-                8 -> "7.1 环绕声"
-                in 3..5 -> "$channelCount 声道"
-                else -> if (channelCount > 0) "$channelCount 声道" else "未知"
+                1 -> "أحادي"
+                2 -> "ستيريو"
+                6 -> "صوت محيطي 5.1"
+                8 -> "صوت محيطي 7.1"
+                in 3..5 -> "$channelCount قنوات"
+                else -> if (channelCount > 0) "$channelCount قنوات" else "غير معروف"
             }
         }
 
     val formattedBitDepth: String
         get() {
-            return if (bitsPerSample > 0) "${bitsPerSample} bit" else "未知"
+            return if (bitsPerSample > 0) "${bitsPerSample} bit" else "غير معروف"
         }
 
     val formattedCodec: String
@@ -147,13 +147,13 @@ data class Song(
 
 enum class AudioQuality(val displayName: String, val shortLabel: String, val color: String) {
     HI_RES("Hi-Res", "Hi-Res", "#FFD700"),      // Gold
-    LOSSLESS("无损", "SQ", "#FF9500"),          // Orange
-    EXTREME("极高", "EX", "#00C853"),           // Green
-    HIGH("高品质", "HQ", "#4CAF50"),            // Light Green
-    GOOD("优良", "GQ", "#8BC34A"),              // Lime
-    STANDARD("标准", "STD", "#9E9E9E"),         // Gray
-    LOW("低品质", "LQ", "#757575"),             // Dark Gray
-    UNKNOWN("未知", "N/A", "#BDBDBD");          // Light Gray
+    LOSSLESS("بدون فقدان", "SQ", "#FF9500"),          // Orange
+    EXTREME("عالية جدًا", "EX", "#00C853"),           // Green
+    HIGH("عالية الجودة", "HQ", "#4CAF50"),            // Light Green
+    GOOD("جيدة", "GQ", "#8BC34A"),              // Lime
+    STANDARD("قياسية", "STD", "#9E9E9E"),         // Gray
+    LOW("منخفضة", "LQ", "#757575"),             // Dark Gray
+    UNKNOWN("غير معروفة", "N/A", "#BDBDBD");          // Light Gray
 
     fun isHighQuality(): Boolean = this in listOf(HI_RES, LOSSLESS, EXTREME, HIGH)
 }
