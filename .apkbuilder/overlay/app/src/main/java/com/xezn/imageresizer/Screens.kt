@@ -407,7 +407,7 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
         Section(
             c, ui,
-            footer = "ملاحظة: صيغة PNG لا تدعم ضبط الجودة، لذلك يتم تصغير الأبعاد تلقائياً للوصول للحجم المطلوب."
+            footer = "يطلع الملف بالحجم المطلوب بالضبط (بالبايت)، وإذا الحجم أكبر من الصورة يُضاف حشو غير مرئي ولا يتأثر شكل الصورة. وإذا أصغر منها تُضغط بأعلى جودة ممكنة، وصيغة PNG لا تدعم ضبط الجودة فتُصغَّر الأبعاد تلقائياً. الحجم محسوب بنظام 1 KB = 1024 بايت."
         ) {
             IosFieldRow(
                 ui = ui,
@@ -447,6 +447,8 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 val target = (value * (if (unit == 0) 1024.0 else 1024.0 * 1024.0)).toLong()
                 if (target < 5 * 1024L) {
                     toast(ctx, "الحجم صغير جداً (الحد الأدنى 5 KB)")
+                } else if (target > 2000L * 1024L * 1024L) {
+                    toast(ctx, "الحجم كبير جداً (الحد الأقصى 2000 MB)")
                 } else {
                     val prefs = settings.exportPrefs()
                     scope.launch {

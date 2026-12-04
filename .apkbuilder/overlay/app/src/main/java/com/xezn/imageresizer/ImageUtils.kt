@@ -10,7 +10,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
+import java.util.zip.CRC32
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -181,7 +184,92 @@ object ImageUtils {
             }
         }
         val result = best ?: return SaveResult(false, "تعذر الوصول لهذا الحجم، جرّب حجماً أكبر")
-        return save(ctx, result, img.name, p)
+        // الصورة الآن أقل من أو تساوي الحجم المطلوب بأعلى جودة ممكنة، والباقي نملأه بحشو غير مرئي
+        // حتى يصير الملف بالضبط بالحجم المطلوب (بايت ببايت)، حتى لو أكبر من الأصل بكثير.
+        val pad = targetBytes - result.size.toLong()
+        return saveStream(ctx, img.name, p, targetBytes) { os ->
+            if (p.format == "PNG") writePngPadded(result, pad, os) else writeJpegPadded(result, pad, os)
+        }
+    }
+
+    private val ZERO_BLOCK = ByteArray(64 * 1024)
+
+    private fun writeZeros(os: OutputStream, count: Long, crc: CRC32? = null) {
+        var left = count
+        while (left > 0L) {
+            val n = minOf(left, ZERO_BLOCK.size.toLong()).toInt()
+            os.write(ZERO_BLOCK, 0, n)
+            crc?.update(ZERO_BLOCK, 0, n)
+            left -= n
+        }
+    }
+
+    private fun writeInt32(os: OutputStream, v: Long) {
+        os.write(((v shr 24) and 0xFF).toInt())
+        os.write(((v shr 16) and 0xFF).toInt())
+        os.write(((v shr 8) and 0xFF).toInt())
+        os.write((v and 0xFF).toInt())
+    }
+
+    /**
+     * JPEG: نحط الحشو كمقاطع تعليق (COM, FF FE) مباشرة بعد بداية الملف (SOI)، وهي جزء رسمي من الصيغة
+     * وكل البرامج تتجاهلها. كل مقطع حده 65535 بايت. لو الباقي أقل من 4 بايت (ما يكفي لمقطع) نحطه بعد نهاية الصورة.
+     */
+    private fun writeJpegPadded(base: ByteArray, pad: Long, os: OutputStream) {
+        val startsOk = base.size > 4 && base[0] == 0xFF.toByte() && base[1] == 0xD8.toByte()
+        if (pad <= 0L) {
+            os.write(base)
+            return
+        }
+        if (pad < 4L || !startsOk) {
+            os.write(base)
+            writeZeros(os, pad)
+            return
+        }
+        os.write(base, 0, 2)
+        var left = pad
+        while (left > 0L) {
+            var seg = minOf(left, 65535L)
+            if (left - seg in 1L..3L) seg = left - 4L   // ما نخلي باقي 1-3 بايت لأن المقطع أقله 4
+            os.write(0xFF)
+            os.write(0xFE)
+            val len = (seg - 2L).toInt()
+            os.write(len shr 8)
+            os.write(len and 0xFF)
+            writeZeros(os, seg - 4L)
+            left -= seg
+        }
+        os.write(base, 2, base.size - 2)
+    }
+
+    /**
+     * PNG: نحط الحشو كمقطع (chunk) ثانوي خاص باسم xpAd قبل IEND، مع CRC صحيح، فالصورة تبقى سليمة.
+     * أقل مقطع 12 بايت؛ لو الباقي أقل من هذا نحطه بعد نهاية الملف.
+     */
+    private fun writePngPadded(base: ByteArray, pad: Long, os: OutputStream) {
+        val n = base.size
+        val endsWithIend = n > 12 &&
+            base[n - 8] == 'I'.code.toByte() && base[n - 7] == 'E'.code.toByte() &&
+            base[n - 6] == 'N'.code.toByte() && base[n - 5] == 'D'.code.toByte()
+        if (pad <= 0L) {
+            os.write(base)
+            return
+        }
+        if (pad < 12L || !endsWithIend) {
+            os.write(base)
+            writeZeros(os, pad)
+            return
+        }
+        os.write(base, 0, n - 12)
+        val dataLen = pad - 12L
+        val type = byteArrayOf('x'.code.toByte(), 'p'.code.toByte(), 'A'.code.toByte(), 'd'.code.toByte())
+        writeInt32(os, dataLen)
+        os.write(type)
+        val crc = CRC32()
+        crc.update(type)
+        writeZeros(os, dataLen, crc)
+        writeInt32(os, crc.value)
+        os.write(base, n - 12, 12)
     }
 
     private fun shrink(bmp: Bitmap, sizeRatio: Double): Bitmap? {
@@ -195,7 +283,19 @@ object ImageUtils {
     private fun sanitize(name: String): String =
         name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
 
-    fun save(ctx: Context, bytes: ByteArray, originalName: String, p: ExportPrefs): SaveResult {
+    fun save(ctx: Context, bytes: ByteArray, originalName: String, p: ExportPrefs): SaveResult =
+        saveStream(ctx, originalName, p, bytes.size.toLong()) { it.write(bytes) }
+
+    private fun sizeLabel(total: Long) = "${formatBytes(total)} = $total بايت"
+
+    /** يحفظ الملف بالكتابة المباشرة (stream) عشان الأحجام الكبيرة (مئات الميجابايت) ما تملّي الذاكرة */
+    fun saveStream(
+        ctx: Context,
+        originalName: String,
+        p: ExportPrefs,
+        totalBytes: Long,
+        write: (OutputStream) -> Unit
+    ): SaveResult {
         val ext = if (p.format == "PNG") "png" else "jpg"
         val mime = if (p.format == "PNG") "image/png" else "image/jpeg"
         val rawName = if (p.useCustomName && p.customName.isNotBlank()) p.customName else originalName
@@ -204,42 +304,48 @@ object ImageUtils {
         var folderFailed = false
         if (p.useCustomFolder) {
             if (p.folderUri.isNotBlank()) {
+                var created: DocumentFile? = null
                 try {
                     val tree = DocumentFile.fromTreeUri(ctx, Uri.parse(p.folderUri))
                     if (tree != null && tree.canWrite()) {
                         val file = tree.createFile(mime, base)
+                        created = file
                         if (file != null) {
                             val os = ctx.contentResolver.openOutputStream(file.uri)
                             if (os != null) {
-                                os.use { it.write(bytes) }
-                                return SaveResult(true, "تم الحفظ في المجلد المخصص (${formatBytes(bytes.size.toLong())})")
+                                BufferedOutputStream(os, 256 * 1024).use { write(it) }
+                                return SaveResult(true, "تم الحفظ في المجلد المخصص (${sizeLabel(totalBytes)})")
                             }
                         }
                     }
                 } catch (_: Exception) {
+                    runCatching { created?.delete() }   // ملف ناقص: نحذفه
                 }
             }
             folderFailed = true
         }
 
+        val resolver = ctx.contentResolver
+        var uri: Uri? = null
         return try {
-            val resolver = ctx.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "$base.$ext")
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            val newUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: return SaveResult(false, "تعذر إنشاء الملف")
-            val os = resolver.openOutputStream(uri) ?: return SaveResult(false, "تعذر الكتابة في الملف")
-            os.use { it.write(bytes) }
+            uri = newUri
+            val os = resolver.openOutputStream(newUri) ?: return SaveResult(false, "تعذر الكتابة في الملف")
+            BufferedOutputStream(os, 256 * 1024).use { write(it) }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+            resolver.update(newUri, values, null, null)
             val prefix = if (folderFailed) "تعذر استخدام المجلد المخصص، " else ""
-            SaveResult(true, "${prefix}تم الحفظ في التنزيلات (${formatBytes(bytes.size.toLong())})")
+            SaveResult(true, "${prefix}تم الحفظ في التنزيلات (${sizeLabel(totalBytes)})")
         } catch (e: Exception) {
+            uri?.let { u -> runCatching { resolver.delete(u, null, null) } }   // ما نخلي ملف ناقص
             SaveResult(false, "فشل الحفظ: ${e.message}")
         }
     }
