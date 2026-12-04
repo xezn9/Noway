@@ -128,7 +128,6 @@ private fun Section(
     c: Cascade,
     ui: UiCtx,
     footer: String? = null,
-    header: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -137,15 +136,6 @@ private fun Section(
             .rise(c),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (header != null) {
-            Text(
-                header,
-                color = ui.subText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-        }
         IosGroup(ui, content = content)
         if (footer != null) IosFooter(ui, footer)
     }
@@ -542,43 +532,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     ScreenColumn(revealBase) { c ->
         Title(ui, "الإعدادات", "خصّص التطبيق كما تريد", Modifier.rise(c))
 
-        Section(
-            c, ui,
-            header = "Liquid Glass",
-            footer = "تتحكم بالشريط السفلي والأزرار الزجاجية، وتشوف التغيير مباشرة وأنت تسحب."
-        ) {
-            GlassSliderRow(
-                ui = ui,
-                title = "الشفافية",
-                icon = R.drawable.ic_row_palette,
-                iconBg = IosColors.Cyan,
-                value = settings.transparency,
-                onChange = { settings.updateTransparency(it) }
-            )
-            IosDivider(ui)
-            GlassSliderRow(
-                ui = ui,
-                title = "الضبابية",
-                icon = R.drawable.ic_row_photo,
-                iconBg = IosColors.Indigo,
-                value = settings.blurLevel,
-                onChange = { settings.updateBlur(it) }
-            )
-            IosDivider(ui)
-            GlassSliderRow(
-                ui = ui,
-                title = "الانكسار",
-                icon = R.drawable.ic_row_app,
-                iconBg = IosColors.Purple,
-                value = settings.refraction,
-                onChange = { settings.updateRefraction(it) }
-            )
-            IosDivider(ui)
-            IosRow(ui, "إعادة الضبط", onClick = { settings.resetBarControls() }) {
-                IosChevron(ui)
-            }
-        }
-
         Section(c, ui) {
             IosMenuRow(
                 ui = ui,
@@ -665,6 +618,39 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     backdrop = ui.backdrop,
                     dark = ui.dark
                 )
+            }
+        }
+
+        Section(c, ui, footer = "تتحكم بالشريط السفلي والأزرار الزجاجية، وتشوف التغيير مباشرة وأنت تسحب.") {
+            GlassSliderRow(
+                ui = ui,
+                title = "الشفافية",
+                icon = R.drawable.ic_row_palette,
+                iconBg = IosColors.Cyan,
+                value = settings.transparency,
+                onChange = { settings.updateTransparency(it) }
+            )
+            IosDivider(ui)
+            GlassSliderRow(
+                ui = ui,
+                title = "الضبابية",
+                icon = R.drawable.ic_row_photo,
+                iconBg = IosColors.Indigo,
+                value = settings.blurLevel,
+                onChange = { settings.updateBlur(it) }
+            )
+            IosDivider(ui)
+            GlassSliderRow(
+                ui = ui,
+                title = "الانكسار",
+                icon = R.drawable.ic_row_app,
+                iconBg = IosColors.Purple,
+                value = settings.refraction,
+                onChange = { settings.updateRefraction(it) }
+            )
+            IosDivider(ui)
+            IosRow(ui, "إعادة الضبط", onClick = { settings.resetBarControls() }) {
+                IosChevron(ui)
             }
         }
 
