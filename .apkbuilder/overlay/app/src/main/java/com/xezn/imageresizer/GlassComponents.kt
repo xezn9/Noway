@@ -10,6 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -170,4 +179,46 @@ fun Segmented(
             }
         }
     }
+}
+
+
+/**
+ * تغبيش تدريجي بأعلى الشاشة (مثل HyperSpring): أي شي يمر تحت شريط الحالة يتغبّش،
+ * والتأثير يقوى عند الحافة العليا ويختفي تدريجياً لتحت، بدون أي حد ظاهر.
+ * طبقتين: ضبابية قوية تختفي بسرعة + ضبابية خفيفة تمتد أبعد، فيطلع الانتقال ناعم.
+ */
+@Composable
+fun TopProgressiveBlur(backdrop: Backdrop, modifier: Modifier = Modifier) {
+    val height = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 40.dp
+    Box(modifier.fillMaxWidth().height(height)) {
+        BlurFadeLayer(backdrop, blurDp = 20f, solidUntil = 0.10f, fadeEnd = 0.65f)
+        BlurFadeLayer(backdrop, blurDp = 7f, solidUntil = 0.30f, fadeEnd = 1f)
+    }
+}
+
+@Composable
+private fun BlurFadeLayer(backdrop: Backdrop, blurDp: Float, solidUntil: Float, fadeEnd: Float) {
+    val stops = buildList {
+        add(0f to Color.Black)
+        add(solidUntil to Color.Black)
+        add(fadeEnd to Color.Transparent)
+        if (fadeEnd < 1f) add(1f to Color.Transparent)
+    }.toTypedArray()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // القناع: يحافظ على الأعلى ويمسح الأسفل تدريجياً
+                drawRect(Brush.verticalGradient(*stops), blendMode = BlendMode.DstIn)
+            }
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { RectangleShape },
+                effects = { blur(blurDp.dp.toPx()) },
+                highlight = null,
+                shadow = null
+            )
+    )
 }

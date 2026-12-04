@@ -282,7 +282,7 @@ private fun GalleryContent(state: GalleryState, ui: UiCtx, onDismissed: () -> Un
                 .fillMaxWidth()
                 .height(sheetHeight)
                 .graphicsLayer { translationY = dragY }
-                .clip(RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp))
+                .clip(RoundedCornerShape(topStart = 56.dp, topEnd = 56.dp))
                 .background(bg)
                 .nestedScroll(nested)
                 .pointerInput(Unit) { detectTapGestures { } }   // يمنع اللمس يوصل للصفحة اللي تحت

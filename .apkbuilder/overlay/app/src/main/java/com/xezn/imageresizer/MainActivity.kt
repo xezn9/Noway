@@ -170,6 +170,9 @@ fun App(settings: SettingsStore) {
                     }
                 }
 
+                // تغبيش تدريجي بأعلى الشاشة (المحتوى يمر تحت شريط الحالة)
+                TopProgressiveBlur(backdropAll, Modifier.align(Alignment.TopCenter))
+
                 val onPaper = tab == 2
                 val contentColor = if (onPaper) Color(0xFF201C15) else if (dark) Color.White else Color(0xFF101828)
                 LiquidBottomTabs(
