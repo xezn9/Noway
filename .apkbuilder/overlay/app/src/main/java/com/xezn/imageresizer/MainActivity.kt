@@ -76,11 +76,13 @@ fun App(settings: SettingsStore) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !dark
-            controller.isAppearanceLightNavigationBars = !dark
+            // تبويب التواصل ورقة بيج (Saltwake)، فأيقونات شريط الحالة والتنقل تصير غامقة
+            controller.isAppearanceLightStatusBars = !dark || tab == 2
+            controller.isAppearanceLightNavigationBars = !dark || tab == 2
         }
     }
 
+    val gallery = remember { GalleryState() }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
 
@@ -94,7 +96,10 @@ fun App(settings: SettingsStore) {
     }
 
     MaterialTheme(colorScheme = colorScheme) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides LayoutDirection.Rtl,
+            LocalGallery provides gallery
+        ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
             val uiForContent = UiCtx(backdropBg, dark, accent)
             val tabs = listOf(
@@ -163,14 +168,15 @@ fun App(settings: SettingsStore) {
                     }
                 }
 
-                val contentColor = if (dark) Color.White else Color(0xFF101828)
+                val onPaper = tab == 2
+                val contentColor = if (onPaper) Color(0xFF201C15) else if (dark) Color.White else Color(0xFF101828)
                 LiquidBottomTabs(
                     selectedTabIndex = { tab },
                     onTabSelected = { tab = it },
                     backdrop = backdropAll,
                     tabsCount = tabs.size,
-                    dark = dark,
-                    accentColor = accent,
+                    dark = dark && !onPaper,
+                    accentColor = if (onPaper) Color(0xFF8A4B2D) else accent,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -194,6 +200,9 @@ fun App(settings: SettingsStore) {
                         }
                     }
                 }
+
+                // مستعرض الصور المدمج: شاشة كاملة فوق كل شي (حتى الشريط السفلي)
+                GalleryOverlay(gallery, uiForContent)
             }
             }
         }

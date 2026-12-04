@@ -49,7 +49,6 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
-import kotlin.math.abs
 
 /**
  * Liquid-glass switch.
@@ -129,10 +128,14 @@ fun LiquidToggle(
                     var tapped = false
                     if (slop != null) {
                         dragged = true
+                        // موضع الإصبع المطلق (مو تراكم فروقات): الإصبع يمين = الزر يمين دايماً،
+                        // وإذا طلع الإصبع عن حافة الزر ورجع، الزر يلحقه بنفس المكان بدون انفصال.
+                        // في RTL الاتجاه ينعكس لأن "مفعّل" يكون على اليسار.
+                        val originX = slop.position.x
+                        val dir = if (isLtr) 1f else -1f
                         horizontalDrag(slop.id) { change ->
-                            val delta = change.positionChange().x / dragWidth
-                            fraction = (fraction + if (isLtr) delta else -delta)
-                                .fastCoerceIn(0f, 1f)
+                            val dx = change.position.x - originX
+                            fraction = (startFraction + dir * dx / dragWidth).fastCoerceIn(0f, 1f)
                             change.consume()
                         }
                     } else {
@@ -143,7 +146,6 @@ fun LiquidToggle(
 
                     val target = when {
                         tapped -> !startSelected
-                        dragged && abs(fraction - startFraction) < 0.15f -> !startSelected
                         dragged -> fraction >= 0.5f
                         else -> startSelected
                     }

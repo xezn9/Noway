@@ -190,23 +190,26 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     var lockRatio by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                busy = true
-                val loaded = withContext(Dispatchers.IO) {
-                    runCatching { ImageUtils.loadImage(ctx, uri) }.getOrNull()
-                }
-                busy = false
-                if (loaded != null) {
-                    image = loaded
-                    wText = loaded.origW.toString()
-                    hText = loaded.origH.toString()
-                } else {
-                    toast(ctx, "تعذر فتح الصورة")
-                }
+    val gallery = LocalGallery.current
+    fun onPicked(uri: Uri) {
+        scope.launch {
+            busy = true
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { ImageUtils.loadImage(ctx, uri) }.getOrNull()
+            }
+            busy = false
+            if (loaded != null) {
+                image = loaded
+                wText = loaded.origW.toString()
+                hText = loaded.origH.toString()
+            } else {
+                toast(ctx, "تعذر فتح الصورة")
             }
         }
+    }
+    // احتياط: مستعرض النظام لو المستعرض المدمج مو متوفر
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPicked(uri)
     }
 
     val w = wText.toIntOrNull() ?: 0
@@ -244,7 +247,8 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().rise(c)
         ) {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            if (gallery != null) gallery.open { onPicked(it) }
+            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
         Section(c, ui, footer = "الأبعاد بالبكسل. مع الحفاظ على النسبة يتغير القياس الثاني تلقائياً.") {
@@ -333,21 +337,24 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     var unit by remember { mutableStateOf(0) } // 0 = KB, 1 = MB
     var busy by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                busy = true
-                val loaded = withContext(Dispatchers.IO) {
-                    runCatching { ImageUtils.loadImage(ctx, uri) }.getOrNull()
-                }
-                busy = false
-                if (loaded != null) {
-                    image = loaded
-                } else {
-                    toast(ctx, "تعذر فتح الصورة")
-                }
+    val gallery = LocalGallery.current
+    fun onPicked(uri: Uri) {
+        scope.launch {
+            busy = true
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { ImageUtils.loadImage(ctx, uri) }.getOrNull()
+            }
+            busy = false
+            if (loaded != null) {
+                image = loaded
+            } else {
+                toast(ctx, "تعذر فتح الصورة")
             }
         }
+    }
+    // احتياط: مستعرض النظام لو المستعرض المدمج مو متوفر
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPicked(uri)
     }
 
     val current = image
@@ -382,7 +389,8 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().rise(c)
         ) {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            if (gallery != null) gallery.open { onPicked(it) }
+            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
         Section(
@@ -458,30 +466,9 @@ private fun openLink(ctx: Context, url: String) {
 
 @Composable
 fun ContactScreen(ui: UiCtx, revealBase: Int) {
+    // واجهة التواصل بتصميم Saltwake (ContactSaltwake.kt)
     val ctx = LocalContext.current
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "تواصل", "تابعني على حساباتي", Modifier.rise(c))
-
-        Section(c, ui) {
-            IosValueRow(
-                ui = ui,
-                title = "تيليجرام",
-                value = "@xezn9",
-                icon = R.drawable.ic_tab_contact,
-                iconBg = IosColors.Telegram,
-                onClick = { openLink(ctx, "https://t.me/xezn9") }
-            )
-            IosDivider(ui)
-            IosValueRow(
-                ui = ui,
-                title = "تيك توك",
-                value = "@xezn99",
-                icon = R.drawable.ic_row_note,
-                iconBg = IosColors.TikTok,
-                onClick = { openLink(ctx, "https://www.tiktok.com/@xezn99") }
-            )
-        }
-    }
+    SaltwakeContact(revealBase) { url -> openLink(ctx, url) }
 }
 
 /* ------------------------------------------------------------------ */
