@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -345,7 +346,7 @@ private fun frameFor(phase: Phase, t: Float): Frame = when (phase) {
         val goo = t in 0.09f..0.30f
         // FIX: the glass rim fades out before the merge and fades back in after it (it used to pop on/off).
         val rim = if (t < 0.283f) (1f - (t - 0.07f) / 0.03f).coerceIn(0f, 1f)
-        else smooth01((t - 0.283f) / 0.12f)
+        else 0f   // كان يرجع يطلع (حواف بيضاء) بعد الدمج ثم يذوب مع الـ pill = الومضة؛ الحين يبقى مخفي
         Frame(
             body = body,
             bodyR = body?.let { clampR(CLOSE_R.eval(t)[0], it) } ?: 0f,
@@ -498,10 +499,18 @@ class LiquidMenuState(private val scope: CoroutineScope) {
     private var job: Job? = null
 
     /** مفتاح الصف اللي قائمته شغالة الحين (الصف يخفي نصه الحقيقي وقت الحركة). */
-    val activeKey: Any? get() = if (phase == Phase.Closed) null else request?.key
+    val activeKey: Any? get() = if (phase == Phase.Closed || !overlayDrawn) null else request?.key
+
+    /**
+     * الـ overlay يحتاج فريمين قبل ما يرسم أول مرة (قياس الشاشة). قبل، النص الحقيقي كان يختفي فوراً
+     * ويظل الصف فاضي لين يطلع الـ overlay = الاختفاء والرجوع السريع. الحين النص الحقيقي يبقى
+     * لين الـ overlay يرسم أول فريم (وفوقه نفس النص بنفس المكان) وبعدها بس ينخفي.
+     */
+    internal var overlayDrawn by mutableStateOf(false)
 
     fun open(r: LiquidMenuRequest) {
         if (phase != Phase.Closed) return
+        overlayDrawn = false
         request = r
         play(true)
     }
@@ -659,6 +668,7 @@ private fun MorphOverlay(
             .onSizeChanged { screen = it }
     ) {
         if (screen == IntSize.Zero) return@Box
+        SideEffect { if (!state.overlayDrawn) state.overlayDrawn = true }
 
         val options = req.options()
         val geo = remember(req, screen, options, origin) {
@@ -687,7 +697,7 @@ private fun MorphOverlay(
                 val m = floatArrayOf(l, top, l + w, top + h)
                 val cyA = (a[1] + a[3]) / 2f
                 val mDown = if (up) floatArrayOf(m[0], 2f * cyA - m[3], m[2], 2f * cyA - m[1]) else m
-                MenuGeo(a, m, mDown, up, w, h, finalRadius = 22.dp.toPx())
+                MenuGeo(a, m, mDown, up, w, h, finalRadius = 40.dp.toPx())   // كان 22: أكبر = حواف أكثر دائرية (ينقص تلقائياً لنص أصغر ضلع)
             }
         }
 
