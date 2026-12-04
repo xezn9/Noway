@@ -12,12 +12,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,12 +46,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -152,24 +161,25 @@ private fun queryImages(ctx: Context): List<GalleryImage> {
 
 @Composable
 fun GalleryOverlay(state: GalleryState, ui: UiCtx) {
-    AnimatedVisibility(
-        visible = state.visible,
-        enter = slideInVertically(tween(420, easing = EXPO_OUT)) { it / 3 } + fadeIn(tween(220)),
-        exit = slideOutVertically(tween(280)) { it / 3 } + fadeOut(tween(220))
-    ) {
-        GalleryContent(state, ui)
+    // الورقة تبقى مركّبة لين تخلص حركة النزول، بعدها نشيلها
+    var mounted by remember { mutableStateOf(state.visible) }
+    LaunchedEffect(state.visible) { if (state.visible) mounted = true }
+    if (mounted) {
+        GalleryContent(state, ui, onDismissed = { if (!state.visible) mounted = false })
     }
 }
 
+/** ارتفاع الورقة من ارتفاع الشاشة (الباقي فوقها يبقى ظاهر: عنوان الصفحة) */
+private const val SHEET_FRACTION = 0.8f
+
 @Composable
-private fun GalleryContent(state: GalleryState, ui: UiCtx) {
+private fun GalleryContent(state: GalleryState, ui: UiCtx, onDismissed: () -> Unit) {
     val ctx = LocalContext.current
     BackHandler(enabled = state.visible) { state.close() }
 
     var access by remember { mutableStateOf(hasAccess(ctx)) }
     var full by remember { mutableStateOf(hasFullAccess(ctx)) }
     var images by remember { mutableStateOf<List<GalleryImage>?>(null) }
-    var bucket by remember { mutableStateOf<String?>(null) }   // null = الكل
     var reload by remember { mutableIntStateOf(0) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -195,119 +205,176 @@ private fun GalleryContent(state: GalleryState, ui: UiCtx) {
 
     val bg = if (ui.dark) Color.Black else Color(0xFFF2F2F7)
     val list = images
-    val buckets = remember(list) {
-        list.orEmpty().groupingBy { it.bucket }.eachCount().entries
-            .sortedByDescending { it.value }.map { it.key }
-    }
-    val shown = remember(list, bucket) {
-        list.orEmpty().filter { bucket == null || it.bucket == bucket }
-    }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(bg)
-            .pointerInput(Unit) { detectTapGestures { } }   // يمنع اللمس يوصل للصفحة اللي تحت
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "اختر صورة",
-                color = ui.text,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                Modifier
-                    .clip(CircleShape)
-                    .background(ui.fieldBg)
-                    .clickable { state.close() }
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Text("إغلاق", color = ui.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val sheetHeight = maxHeight * SHEET_FRACTION
+        val sheetPx = with(density) { sheetHeight.toPx() }
+
+        // مقدار نزول الورقة بالبكسل: 0 = مفتوحة بالكامل، sheetPx = مخفية تحت الشاشة
+        var dragY by remember { mutableFloatStateOf(sheetPx) }
+
+        LaunchedEffect(state.visible) {
+            if (state.visible) {
+                animate(dragY, 0f, animationSpec = tween(460, easing = EXPO_OUT)) { v, _ -> dragY = v }
+            } else {
+                animate(dragY, sheetPx, animationSpec = tween(260, easing = FastOutSlowInEasing)) { v, _ -> dragY = v }
+                onDismissed()
             }
         }
 
-        when {
-            !access -> CenterMessage(
-                ui = ui,
-                text = "نحتاج إذن الوصول للصور حتى نعرضها هنا",
-                primary = "السماح بالوصول" to { permLauncher.launch(readPermissions()) },
-                secondary = "استخدام مستعرض النظام" to {
-                    systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        // بعد ما يترك المستخدم السحب: إما نغلق أو نرجّع الورقة لمكانها
+        suspend fun settle(velocityY: Float) {
+            if (dragY > sheetPx * 0.3f || velocityY > 1400f) {
+                state.close()
+            } else {
+                animate(
+                    dragY, 0f, initialVelocity = velocityY,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+                ) { v, _ -> dragY = v }
+            }
+        }
+
+        // سحب الشبكة للأسفل وهي بأولها يسحب الورقة معاها
+        val nested = remember(sheetPx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val y = available.y
+                    if (y < 0f && dragY > 0f) {
+                        val new = (dragY + y).coerceAtLeast(0f)
+                        val used = new - dragY
+                        dragY = new
+                        return Offset(0f, used)
+                    }
+                    return Offset.Zero
                 }
-            )
 
-            list == null -> CenterMessage(ui = ui, text = "جارٍ تحميل الصور...")
-
-            list.isEmpty() -> CenterMessage(
-                ui = ui,
-                text = "ما لقيت صور بالجهاز",
-                primary = "استخدام مستعرض النظام" to {
-                    systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    val y = available.y
+                    if (y > 0f && source == NestedScrollSource.UserInput) {
+                        dragY += y
+                        return Offset(0f, y)
+                    }
+                    return Offset.Zero
                 }
-            )
 
-            else -> {
-                if (buckets.size > 1) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (dragY > 0f) {
+                        settle(available.y)
+                        return available
+                    }
+                    return Velocity.Zero
+                }
+            }
+        }
+
+        // اللمس برا الورقة (فوقها) يغلقها
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { state.close() } }
+        )
+
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(sheetHeight)
+                .graphicsLayer { translationY = dragY }
+                .clip(RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp))
+                .background(bg)
+                .nestedScroll(nested)
+                .pointerInput(Unit) { detectTapGestures { } }   // يمنع اللمس يوصل للصفحة اللي تحت
+        ) {
+            when {
+                !access -> CenterMessage(
+                    ui = ui,
+                    text = "نحتاج إذن الوصول للصور حتى نعرضها هنا",
+                    primary = "السماح بالوصول" to { permLauncher.launch(readPermissions()) },
+                    secondary = "استخدام مستعرض النظام" to {
+                        systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                )
+
+                list == null -> CenterMessage(ui = ui, text = "جارٍ تحميل الصور...")
+
+                list.isEmpty() -> CenterMessage(
+                    ui = ui,
+                    text = "ما لقيت صور بالجهاز",
+                    primary = "استخدام مستعرض النظام" to {
+                        systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                )
+
+                else -> {
+                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 0.dp, bottom = navBottom + 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        item { GalleryChip("الكل", bucket == null, ui) { bucket = null } }
-                        items(buckets) { b -> GalleryChip(b, bucket == b, ui) { bucket = b } }
+                        // أندرويد 14: لو المستخدم سمح بصور محددة بس، نبيّن له كيف يوسّع الوصول
+                        if (Build.VERSION.SDK_INT >= 34 && !full) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "تظهر فقط الصور اللي سمحت بها",
+                                        color = ui.subText,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "عرض الكل",
+                                        color = ui.accent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clickable { permLauncher.launch(readPermissions()) }
+                                            .padding(8.dp)
+                                    )
+                                }
+                            }
+                        }
+                        items(list, key = { it.id }) { img ->
+                            Thumb(
+                                img, ui,
+                                Modifier
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { state.pick(img.uri) }
+                            )
+                        }
                     }
                 }
-                // أندرويد 14: لو المستخدم سمح بصور محددة بس، نبيّن له كيف يوسّع الوصول
-                if (Build.VERSION.SDK_INT >= 34 && !full) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "تظهر فقط الصور اللي سمحت بها",
-                            color = ui.subText,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            "عرض الكل",
-                            color = ui.accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clickable { permLauncher.launch(readPermissions()) }
-                                .padding(8.dp)
-                        )
-                    }
-                }
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 10.dp, bottom = navBottom + 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(shown, key = { it.id }) { img ->
-                        Thumb(
-                            img, ui,
-                            Modifier
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { state.pick(img.uri) }
-                        )
-                    }
-                }
+            }
+
+            // الشريط الأبيض: يسحبه المستخدم للأسفل فتنغلق الورقة (ومنطقة اللمس أعرض من الشريط نفسه)
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { delta -> dragY = (dragY + delta).coerceAtLeast(0f) },
+                        onDragStopped = { velocity -> settle(velocity) }
+                    ),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(
+                    Modifier
+                        .padding(top = 14.dp)
+                        .size(width = 72.dp, height = 8.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.92f))
+                )
             }
         }
     }
@@ -334,25 +401,6 @@ private fun Thumb(img: GalleryImage, ui: UiCtx, modifier: Modifier) {
                 modifier = Modifier.fillMaxSize()
             )
         }
-    }
-}
-
-@Composable
-private fun GalleryChip(text: String, selected: Boolean, ui: UiCtx, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(CircleShape)
-            .background(if (selected) ui.accent else ui.fieldBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp)
-    ) {
-        Text(
-            text,
-            color = if (selected) Color.White else ui.text,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1
-        )
     }
 }
 
