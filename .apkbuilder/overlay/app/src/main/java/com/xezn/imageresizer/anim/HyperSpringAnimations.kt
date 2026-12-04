@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
@@ -307,6 +308,16 @@ private class CircleAt(val c: Offset, val r: Float) : Shape {
         Outline.Generic(Path().apply { addOval(Rect(c, r)) })
 }
 
+/** Everything EXCEPT the circle: the old page is only visible outside the new page's circle. */
+private class OutsideCircle(val c: Offset, val r: Float) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Generic(Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(Offset.Zero, size))
+            addOval(Rect(c, r))
+        })
+}
+
 private fun shaderOrNull(src: String): RuntimeShader? =
     if (Build.VERSION.SDK_INT >= 33) runCatching { RuntimeShader(src) }.getOrNull() else null
 
@@ -356,6 +367,28 @@ fun TabRevealHost(
         for (idx in listOfNotNull(old, current)) {
             key(idx) {
                 val isNew = idx == current
+                // Outer layer (screen space, not scaled): the OLD page is clipped to the outside of the
+                // new page's circle, so no ghost of it shows through the new page's empty areas.
+                // It is a separate layer on purpose: the clip then applies after the blur/push effects below.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (!animating || isNew) return@graphicsLayer
+                            val t = progress.value
+                            val cx = center.x
+                            val cy = center.y
+                            val w = hostSize.width.toFloat().coerceAtLeast(1f)
+                            val h = hostSize.height.toFloat().coerceAtLeast(1f)
+                            val maxR = hypot(max(cx, w - cx), max(cy, h - cy)) + 40.dp.toPx()
+                            val startR = 26.dp.toPx()
+                            val r = startR + (maxR - startR) * t
+                            // same radius the new page has on screen (it is scaled by 1.04 -> 1), minus 1dp overlap
+                            val hole = (r * (1.04f - 0.04f * t) - 1.dp.toPx()).coerceAtLeast(0f)
+                            clip = true
+                            shape = OutsideCircle(Offset(cx, cy), hole)
+                        }
+                ) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -419,6 +452,7 @@ fun TabRevealHost(
                         }
                 ) {
                     page(idx, if (!switched) 200 else 90)
+                }
                 }
             }
         }

@@ -865,7 +865,7 @@ private fun MorphOverlay(
 }
 
 private const val EMERGE_START = 0.118f    // لحظة تشكّل القطرة (نفس توقيت ظهور المحتوى في الأصل)
-private const val EMERGE_STAGGER = 0.038f  // Hyper: 38ms بين كل خيار والتالي
+private const val EMERGE_STAGGER = 0.012f  // كان 0.038 (Hyper) بس مع خيارين الثاني كان يبين متأخر وبطيء، فصغّرناه
 
 /** تقدم ظهور الخيار i (من n) عند وقت الفتح t. */
 private fun emergeP(t: Float, i: Int, n: Int): Float {
@@ -909,7 +909,9 @@ private fun MenuItems(
                             val sc = 0.84f + 0.16f * f.p
                             scaleX = sc
                             scaleY = sc
-                            renderEffect = blurEffect(16.dp.toPx() * (1f - f.p))
+                            // البلور يختفي أسرع (تربيع) عشان ما يظل ذيل ضبابي على النص، خصوصاً الخيار الثاني
+                            val q = 1f - f.p
+                            renderEffect = blurEffect(16.dp.toPx() * q * q)
                         }
                     }
                     .clickable(interactionSource = src, indication = null) { onPick(i) }
