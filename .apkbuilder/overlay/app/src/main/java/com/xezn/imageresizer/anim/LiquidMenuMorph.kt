@@ -1,0 +1,810 @@
+@file:Suppress("MagicNumber")
+
+package com.xezn.imageresizer.anim
+
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Shader
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/*
+ * LiquidMenuMorph.kt (نسخة المشروع)
+ * ------------------------------------------------------------------
+ * الجزء الأول (من "Timeline constants" إلى gooEffect) هو نفس ملف LiquidMenuMorph.kt الأصلي
+ * حرفياً بدون أي تعديل في الأرقام أو المنحنيات أو الـ goo (الشي الوحيد: Phase صار internal).
+ * الجزء الثاني (Adapter) يربطه بالنص/القائمة داخل التطبيق.
+ */
+
+// ---------------------------------------------------------------------------
+// Timeline constants (seconds)
+// ---------------------------------------------------------------------------
+private const val OPEN_T = 0.80f   // press -> fully settled
+private const val CLOSE_T = 0.60f  // close start -> pill settled
+
+private const val REF_W = 1080f
+private const val CARD_W = 750f
+private const val CARD_H = 1293f
+
+private val BodyColor = Color(0xFF1F1F1F)
+private val Yellow = Color(0xFFE2AD08)
+private val ButtonColor = Color(0xFF1E1E1E)
+private val RedColor = Color(0xFFFD3F42)
+private val SubGray = Color(0xFF8E8E93)
+private val DividerColor = Color(0xFF3C3C3C)
+
+private val REST_PILL = floatArrayOf(216f, 156f, 517f, 288f)
+private val FINAL_BODY = floatArrayOf(24f, 156f, 774f, 1449f)
+
+// ---------------------------------------------------------------------------
+// Measured keyframes.  Row layout is documented above each table.
+// ---------------------------------------------------------------------------
+
+/** OPEN card bounds: [t, left, top, right, bottom] */
+private val OPEN_BOX = Track(
+    arrayOf(
+        // FIX: the pill itself morphs into the original droplet (208 x 237 ref px) – no separate cap.
+        floatArrayOf(0.084f, 232f, 163f, 498f, 292f),   // = pressed pill (same rect as OPEN_PILL @0.084)
+        floatArrayOf(0.118f, 212f, 312f, 421f, 549f),   // = original droplet, exact size (same time as the video)
+        floatArrayOf(0.136f, 173f, 345f, 490f, 740f),
+        floatArrayOf(0.163f, 139f, 368f, 552f, 924f),
+        floatArrayOf(0.176f, 111f, 373f, 607f, 1088f),
+        floatArrayOf(0.217f, 66f, 337f, 693f, 1331f),
+        floatArrayOf(0.252f, 39f, 269f, 746f, 1459f),
+        floatArrayOf(0.268f, 30f, 238f, 763f, 1490f),
+        floatArrayOf(0.295f, 21f, 190f, 781f, 1511f),
+        floatArrayOf(0.318f, 18f, 173f, 785f, 1510f),
+        floatArrayOf(0.334f, 17f, 153f, 787f, 1497f),
+        floatArrayOf(0.352f, 18f, 148f, 786f, 1489f),
+        floatArrayOf(0.369f, 19f, 145f, 785f, 1481f),
+        floatArrayOf(0.385f, 20f, 145f, 783f, 1473f),
+        floatArrayOf(0.404f, 20f, 145f, 781f, 1467f),
+        floatArrayOf(0.418f, 21f, 146f, 779f, 1462f),
+        floatArrayOf(0.438f, 22f, 147f, 778f, 1457f),
+        floatArrayOf(0.453f, 23f, 149f, 777f, 1454f),
+        floatArrayOf(0.469f, 23f, 150f, 776f, 1451f),
+        floatArrayOf(0.486f, 24f, 151f, 775f, 1450f),
+        floatArrayOf(0.504f, 24f, 153f, 774f, 1449f),
+        floatArrayOf(0.519f, 24f, 154f, 774f, 1448f),
+        floatArrayOf(0.553f, 25f, 155f, 773f, 1448f),
+        floatArrayOf(0.587f, 25f, 156f, 773f, 1448f),
+        floatArrayOf(0.654f, 25f, 156f, 773f, 1449f),
+        floatArrayOf(0.738f, 24f, 156f, 774f, 1449f),
+        floatArrayOf(0.800f, 24f, 156f, 774f, 1449f),
+    )
+)
+
+/** OPEN corner radius (clamped to half of the smaller side): [t, radius] */
+private val OPEN_R = Track(
+    arrayOf(
+        floatArrayOf(0.084f, 66f),      // pill radius (half height) -> droplet
+        floatArrayOf(0.118f, 400f),
+        floatArrayOf(0.217f, 340f),
+        floatArrayOf(0.252f, 310f),
+        floatArrayOf(0.268f, 274f),
+        floatArrayOf(0.295f, 202f),
+        floatArrayOf(0.318f, 178f),
+        floatArrayOf(0.334f, 138f),
+        floatArrayOf(0.385f, 98f),
+        floatArrayOf(0.453f, 90f),
+        floatArrayOf(0.550f, 94f),
+        floatArrayOf(0.800f, 94f),
+    )
+)
+
+/** OPEN menu content: [t, blurSigma, alpha, scale] (scale is about the card centre) */
+private val OPEN_CONTENT = Track(
+    arrayOf(
+        floatArrayOf(0.118f, 28f, 0.00f, 1.100f),
+        floatArrayOf(0.136f, 26f, 0.25f, 1.100f),
+        floatArrayOf(0.163f, 22f, 0.40f, 1.100f),
+        floatArrayOf(0.176f, 20f, 0.45f, 1.090f),
+        floatArrayOf(0.217f, 13f, 0.75f, 1.080f),
+        floatArrayOf(0.252f, 8f, 0.90f, 1.080f),
+        floatArrayOf(0.268f, 5.5f, 0.96f, 1.075f),
+        floatArrayOf(0.295f, 3.5f, 1.00f, 1.070f),
+        floatArrayOf(0.318f, 2.2f, 1.00f, 1.060f),
+        floatArrayOf(0.334f, 1.0f, 1.00f, 1.035f),
+        floatArrayOf(0.352f, 0f, 1.00f, 1.020f),
+        floatArrayOf(0.369f, 0f, 1.00f, 1.012f),
+        floatArrayOf(0.385f, 0f, 1.00f, 1.010f),
+        floatArrayOf(0.418f, 0f, 1.00f, 1.007f),
+        floatArrayOf(0.453f, 0f, 1.00f, 1.003f),
+        floatArrayOf(0.500f, 0f, 1.00f, 1.000f),
+        floatArrayOf(0.800f, 0f, 1.00f, 1.000f),
+    )
+)
+
+/** OPEN pill (press + squash): [t, left, top, right, bottom, gray(0..255), contentAlpha, alpha] */
+private val OPEN_PILL = Track(
+    arrayOf(
+        floatArrayOf(0.000f, 216f, 156f, 517f, 288f, 31f, 1.00f, 1f),
+        floatArrayOf(0.025f, 216f, 156f, 517f, 288f, 43f, 1.00f, 1f),
+        floatArrayOf(0.040f, 216f, 156f, 517f, 288f, 60f, 0.90f, 1f),
+        floatArrayOf(0.066f, 216f, 156f, 517f, 288f, 87f, 0.75f, 1f),
+        floatArrayOf(0.084f, 232f, 163f, 498f, 292f, 86f, 0.45f, 1f),
+        floatArrayOf(0.098f, 232f, 163f, 498f, 292f, 86f, 0.00f, 1f),   // icons are gone, body takes over at 0.084
+    )
+)
+
+/** CLOSE card bounds: [t, left, top, right, bottom] */
+private val CLOSE_BOX = Track(
+    arrayOf(
+        floatArrayOf(0.000f, 24f, 156f, 774f, 1449f),
+        floatArrayOf(0.016f, 29f, 203f, 764f, 1460f),
+        floatArrayOf(0.032f, 42f, 276f, 739f, 1442f),
+        floatArrayOf(0.066f, 61f, 332f, 704f, 1375f),
+        floatArrayOf(0.082f, 81f, 364f, 664f, 1271f),
+        floatArrayOf(0.100f, 126f, 370f, 578f, 1016f),
+        floatArrayOf(0.132f, 167f, 330f, 498f, 769f),
+        floatArrayOf(0.150f, 185f, 300f, 463f, 663f),
+        floatArrayOf(0.166f, 201f, 268f, 432f, 572f),
+        floatArrayOf(0.184f, 216f, 236f, 405f, 495f),
+        floatArrayOf(0.216f, 238f, 200f, 364f, 381f),
+        floatArrayOf(0.234f, 248f, 175f, 345f, 340f),
+        floatArrayOf(0.267f, 262f, 150f, 332f, 290f),
+        floatArrayOf(0.283f, 281f, 150f, 313f, 262f),   // FIX: tail is fully inside the pill before it is removed (no pop)
+    )
+)
+
+/** CLOSE corner radius: [t, radius] (clamped to half of the smaller side) */
+private val CLOSE_R = Track(
+    arrayOf(
+        floatArrayOf(0.000f, 94f),
+        floatArrayOf(0.016f, 110f),
+        floatArrayOf(0.032f, 150f),
+        floatArrayOf(0.066f, 230f),
+        floatArrayOf(0.082f, 400f),
+    )
+)
+
+/** CLOSE menu content: [t, blurSigma, alpha, scale] */
+private val CLOSE_CONTENT = Track(
+    arrayOf(
+        floatArrayOf(0.000f, 0.0f, 1.00f, 1.000f),
+        floatArrayOf(0.016f, 0.5f, 1.00f, 0.985f),
+        floatArrayOf(0.032f, 4.0f, 0.92f, 0.970f),
+        floatArrayOf(0.066f, 9.0f, 0.60f, 0.950f),
+        floatArrayOf(0.082f, 13f, 0.35f, 0.940f),
+        floatArrayOf(0.100f, 16f, 0.12f, 0.930f),
+        floatArrayOf(0.120f, 18f, 0.00f, 0.920f),
+    )
+)
+
+/**
+ * CLOSE pill blob that re-forms + overshoots: [t, left, top, right, bottom, alpha]
+ * FIX: rows up to 0.267 were re-fitted against the ORIGINAL video frame by frame (goo simulation,
+ * IoU ~0.97): the bud is born as a ROUND bud of 70 x 78 ref px (not a flat 97 x 55 pill) and
+ * grows into the pill the same way the original does.
+ */
+private val CLOSE_PILL = Track(
+    arrayOf(
+        floatArrayOf(0.110f, 323f, 230f, 363f, 270f, 0f),
+        floatArrayOf(0.118f, 308f, 209f, 378f, 287f, 1f),   // original bud size, exact
+        floatArrayOf(0.132f, 308f, 209f, 378f, 287f, 1f),
+        floatArrayOf(0.150f, 277f, 178f, 414f, 306f, 1f),
+        floatArrayOf(0.166f, 262f, 160f, 435f, 283f, 1f),
+        floatArrayOf(0.184f, 250f, 150f, 454f, 269f, 1f),
+        floatArrayOf(0.216f, 234f, 137f, 482f, 261f, 1f),
+        floatArrayOf(0.234f, 229f, 134f, 490f, 260f, 1f),
+        floatArrayOf(0.267f, 221f, 134f, 504f, 263f, 1f),
+        floatArrayOf(0.283f, 221f, 136f, 510f, 273f, 1f),
+        floatArrayOf(0.300f, 219f, 138f, 514f, 270f, 1f),
+        floatArrayOf(0.316f, 217f, 140f, 516f, 272f, 1f),
+        floatArrayOf(0.334f, 216f, 142f, 518f, 275f, 1f),
+        floatArrayOf(0.350f, 215f, 144f, 520f, 277f, 1f),
+        floatArrayOf(0.367f, 215f, 146f, 520f, 280f, 1f),
+        floatArrayOf(0.384f, 215f, 147f, 521f, 281f, 1f),
+        floatArrayOf(0.403f, 214f, 149f, 521f, 283f, 1f),
+        floatArrayOf(0.417f, 214f, 150f, 521f, 284f, 1f),
+        floatArrayOf(0.503f, 215f, 155f, 520f, 288f, 1f),
+        floatArrayOf(0.570f, 216f, 156f, 517f, 288f, 1f),
+    )
+)
+
+/** CLOSE pill icons alpha (dots + share): [t, alpha] – measured from the original (fades in 0.17 -> 0.27) */
+private val CLOSE_PILL_CONTENT = Track(
+    arrayOf(
+        floatArrayOf(0.000f, 0.00f),
+        floatArrayOf(0.150f, 0.00f),
+        floatArrayOf(0.166f, 0.20f),
+        floatArrayOf(0.184f, 0.50f),
+        floatArrayOf(0.216f, 0.86f),
+        floatArrayOf(0.234f, 0.92f),
+        floatArrayOf(0.267f, 1.00f),
+        floatArrayOf(0.600f, 1.00f),
+    )
+)
+
+// ---------------------------------------------------------------------------
+// Frame evaluation
+// ---------------------------------------------------------------------------
+
+internal enum class Phase { Closed, Opening, Open, Closing }
+
+private class Frame(
+    val body: FloatArray?,      // l, t, r, b (reference px)
+    val bodyR: Float,
+    val bodyGray: Float,        // body colour 0..255 (the pressed pill is brighter while it morphs into the droplet)
+    val pill: FloatArray?,      // l, t, r, b  (also the anchor of the pill icons)
+    val pillShape: Boolean,     // draw the pill rect itself? (false while it is morphing as the body)
+    val pillGray: Float,
+    val pillContent: Float,
+    val pillAlpha: Float,
+    val iconFixed: Boolean,     // closing: icons keep a FIXED x / size (like the original) and only follow the pill's y
+    val menu: FloatArray?,      // sigma, alpha, scale
+    val goo: Boolean,
+    val rim: Float,
+)
+
+private fun smooth01(x: Float): Float {
+    val c = x.coerceIn(0f, 1f)
+    return c * c * (3f - 2f * c)
+}
+
+private fun clampR(r: Float, b: FloatArray) = min(r, min(b[2] - b[0], b[3] - b[1]) / 2f)
+
+private fun frameFor(phase: Phase, t: Float): Frame = when (phase) {
+    Phase.Closed -> Frame(null, 0f, 31f, REST_PILL, true, 31f, 1f, 1f, false, null, false, 1f)
+
+    Phase.Open -> Frame(FINAL_BODY, 94f, 31f, null, false, 31f, 0f, 0f, false, floatArrayOf(0f, 1f, 1f), false, 1f)
+
+    Phase.Opening -> {
+        val p = OPEN_PILL.eval(t)
+        // FIX: from t = 0.084 the pill IS the body (it morphs pill -> droplet), so there is no cap on top.
+        val morph = t >= 0.084f
+        val body = if (morph) OPEN_BOX.eval(t) else null
+        Frame(
+            body = body,
+            bodyR = body?.let { clampR(OPEN_R.eval(t)[0], it) } ?: 0f,
+            bodyGray = if (morph) 86f + (31f - 86f) * smooth01((t - 0.084f) / (0.118f - 0.084f)) else 31f,
+            pill = when {
+                !morph -> floatArrayOf(p[0], p[1], p[2], p[3])
+                t < 0.098f -> body            // only anchors the fading icons
+                else -> null
+            },
+            pillShape = !morph,
+            pillGray = p[4],
+            pillContent = p[5],
+            pillAlpha = p[6],
+            iconFixed = false,
+            menu = if (t >= 0.118f) OPEN_CONTENT.eval(t) else null,
+            goo = false,
+            rim = 1f,
+        )
+    }
+
+    Phase.Closing -> {
+        // FIX: the tail is removed only once it is fully inside the pill (0.283) – no pop.
+        val body = if (t < 0.283f) CLOSE_BOX.eval(t) else null
+        val pillV = if (t >= 0.110f) CLOSE_PILL.eval(t) else null
+        val goo = t in 0.09f..0.30f
+        // FIX: the glass rim fades out before the merge and fades back in after it (it used to pop on/off).
+        val rim = if (t < 0.283f) (1f - (t - 0.07f) / 0.03f).coerceIn(0f, 1f)
+        else smooth01((t - 0.283f) / 0.12f)
+        Frame(
+            body = body,
+            bodyR = body?.let { clampR(CLOSE_R.eval(t)[0], it) } ?: 0f,
+            bodyGray = 31f,
+            pill = pillV?.let { floatArrayOf(it[0], it[1], it[2], it[3]) },
+            pillShape = true,
+            pillGray = 31f,
+            pillContent = CLOSE_PILL_CONTENT.eval(t)[0],
+            pillAlpha = pillV?.get(4) ?: 0f,
+            iconFixed = true,
+            menu = if (t < 0.12f) CLOSE_CONTENT.eval(t) else null,
+            goo = goo,
+            rim = rim,
+        )
+    }
+}
+
+/**
+ * Monotone cubic Hermite (Fritsch-Carlson / PCHIP) over irregular time stamps.
+ * Row = [t, v0, v1, ...]. Keeps the measured overshoot without adding new ones.
+ */
+private class Track(rows: Array<FloatArray>) {
+    private val n = rows.size
+    private val ch = rows[0].size - 1
+    private val ts = FloatArray(n) { rows[it][0] }
+    private val vs = Array(ch) { c -> FloatArray(n) { rows[it][c + 1] } }
+    private val ms = Array(ch) { c -> tangents(vs[c]) }
+
+    private fun tangents(v: FloatArray): FloatArray {
+        if (n == 1) return FloatArray(1)
+        val d = FloatArray(n - 1) { (v[it + 1] - v[it]) / (ts[it + 1] - ts[it]) }
+        val s = FloatArray(n)
+        s[0] = d[0]
+        s[n - 1] = d[n - 2]
+        for (i in 1 until n - 1) {
+            s[i] = if (d[i - 1] * d[i] <= 0f) {
+                0f
+            } else {
+                val h0 = ts[i] - ts[i - 1]
+                val h1 = ts[i + 1] - ts[i]
+                val w1 = 2f * h1 + h0
+                val w2 = h1 + 2f * h0
+                (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+            }
+        }
+        return s
+    }
+
+    fun eval(t: Float): FloatArray {
+        val out = FloatArray(ch)
+        if (t <= ts[0]) {
+            for (c in 0 until ch) out[c] = vs[c][0]
+            return out
+        }
+        if (t >= ts[n - 1]) {
+            for (c in 0 until ch) out[c] = vs[c][n - 1]
+            return out
+        }
+        var i = 0
+        while (t > ts[i + 1]) i++
+        val h = ts[i + 1] - ts[i]
+        val x = (t - ts[i]) / h
+        val x2 = x * x
+        val x3 = x2 * x
+        val h00 = 2f * x3 - 3f * x2 + 1f
+        val h10 = x3 - 2f * x2 + x
+        val h01 = -2f * x3 + 3f * x2
+        val h11 = x3 - x2
+        for (c in 0 until ch) {
+            out[c] = h00 * vs[c][i] + h10 * h * ms[c][i] + h01 * vs[c][i + 1] + h11 * h * ms[c][i + 1]
+        }
+        return out
+    }
+}
+
+private class BoxShape(
+    private val l: Float, private val t: Float, private val r: Float, private val b: Float,
+    private val radius: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(l, t, r, b, CornerRadius(radius)))
+}
+
+/** Blur -> alpha threshold = metaball ("gooey") merge between the card and the pill. */
+@RequiresApi(Build.VERSION_CODES.S)
+private fun gooEffect(blurPx: Float): RenderEffect {
+    val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.DECAL)
+    val m = ColorMatrix(
+        floatArrayOf(
+            1f, 0f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f, 0f,
+            // threshold = 0.5 -> an isolated shape keeps its exact size (the old 9/22 threshold swelled it by ~2px
+            // and it "jumped" back when the filter was switched off = the little shake of the button)
+            0f, 0f, 0f, 22f, -11f * 255f,
+        )
+    )
+    return android.graphics.RenderEffect
+        .createColorFilterEffect(ColorMatrixColorFilter(m), blur)
+        .asComposeRenderEffect()
+}
+
+// ===========================================================================
+// ===========================================================================
+//  التكييف (Adapter): نفس الانيميشن بالضبط، لكن بدل الشاشة الكاملة حق الفيديو
+//  صار "النص" (القيمة + السهمين) هو الـ pill، ويتحوّل لقطرة ثم لقائمة، وعند
+//  الإغلاق ترجع القائمة وتذوب داخل النص مثل الأصل (gooey merge).
+//
+//  - كل الـ keyframes والتوقيتات والـ PCHIP والـ goo فوق ما انلمست.
+//  - الشي الوحيد الجديد: تحويل إحداثيات الفيديو (REST_PILL -> FINAL_BODY)
+//    إلى (حدود النص -> حدود القائمة) على كل حافة، فيطلع نفس الشكل بنفس الـ overshoot.
+//
+//  الاستخدام:
+//    1) لفّ التطبيق كله بـ LiquidMenuHost { ... }  (في MainActivity)
+//    2) داخل أي صف: LocalLiquidMenu.current?.open(LiquidMenuRequest(...))
+// ===========================================================================
+// ===========================================================================
+
+/** طلب فتح قائمة: وين النص (بإحداثيات root)، والخيارات، والمحتوى اللي يتحول لقائمة. */
+class LiquidMenuRequest(
+    val key: Any,
+    /** حدود النص + السهمين بإحداثيات root (بدون هوامش) */
+    val anchor: Rect,
+    val options: () -> List<String>,
+    val selected: () -> Int,
+    val onSelect: (Int) -> Unit,
+    /** نفس مظهر النص في الصف بالضبط، يُرسم فوق الـ pill ويذوب مع الحركة */
+    val anchorContent: @Composable () -> Unit,
+)
+
+class LiquidMenuState(private val scope: CoroutineScope) {
+    internal val clock = Animatable(0f)
+    internal var phase by mutableStateOf(Phase.Closed)
+    internal var request by mutableStateOf<LiquidMenuRequest?>(null)
+
+    /** مفتاح الصف اللي قائمته شغالة الحين (الصف يخفي نصه الحقيقي وقت الحركة). */
+    val activeKey: Any? get() = if (phase == Phase.Closed) null else request?.key
+
+    fun open(r: LiquidMenuRequest) {
+        if (phase != Phase.Closed) return
+        request = r
+        play(true)
+    }
+
+    fun close() {
+        if (phase != Phase.Open) return
+        play(false)
+    }
+
+    private fun play(opening: Boolean) {
+        scope.launch {
+            val total = if (opening) OPEN_T else CLOSE_T
+            clock.snapTo(0f)                       // reset first, then switch phase (no stale frame)
+            phase = if (opening) Phase.Opening else Phase.Closing
+            clock.animateTo(total, tween((total * 1000).toInt(), easing = LinearEasing))
+            phase = if (opening) Phase.Open else Phase.Closed
+            if (!opening) request = null
+        }
+    }
+}
+
+val LocalLiquidMenu = staticCompositionLocalOf<LiquidMenuState?> { null }
+
+/** يلف التطبيق: يوفّر LocalLiquidMenu ويرسم القائمة فوق كل شي (حتى الشريط السفلي). */
+@Composable
+fun LiquidMenuHost(
+    dark: Boolean,
+    accent: Color,
+    textColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val state = remember { LiquidMenuState(scope) }
+    BackHandler(enabled = state.phase == Phase.Open) { state.close() }
+
+    CompositionLocalProvider(LocalLiquidMenu provides state) {
+        Box(modifier) {
+            content()
+            val req = state.request
+            if (req != null && state.phase != Phase.Closed) {
+                MorphOverlay(state, req, dark, accent, textColor)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Geometry: video reference px  ->  real px (anchor text -> menu card)
+// ---------------------------------------------------------------------------
+
+private class MenuGeo(
+    val a: FloatArray,       // الـ pill (النص + هوامش) l,t,r,b
+    val m: FloatArray,       // القائمة النهائية l,t,r,b
+    val mDown: FloatArray,   // نفس القائمة لو انفتحت لتحت (الحساب كله يتم لتحت، وبعدها ننعكس لو فوق)
+    val up: Boolean,
+    val w: Float,
+    val h: Float,
+    val finalRadius: Float,
+) {
+    private val kx = (a[2] - a[0]) / (REST_PILL[2] - REST_PILL[0])
+    private val ky = (a[3] - a[1]) / (REST_PILL[3] - REST_PILL[1])
+    private val mk = (mDown[3] - mDown[1]) / (FINAL_BODY[3] - FINAL_BODY[1])
+    private val cy = (a[1] + a[3]) / 2f
+
+    /** كل حافة: داخل الـ pill تتحرك بمقياس الـ pill، وبعدها تنزلق من حافة النص إلى حافة القائمة (مع الـ overshoot). */
+    fun map(r: FloatArray): FloatArray {
+        val pl = (REST_PILL[0] - r[0]) / (REST_PILL[0] - FINAL_BODY[0])
+        val pr = (r[2] - REST_PILL[2]) / (FINAL_BODY[2] - REST_PILL[2])
+        val pb = (r[3] - REST_PILL[3]) / (FINAL_BODY[3] - REST_PILL[3])
+        val l = if (pl < 0f) a[0] + (r[0] - REST_PILL[0]) * kx else a[0] + (mDown[0] - a[0]) * pl
+        val rr = if (pr < 0f) a[2] + (r[2] - REST_PILL[2]) * kx else a[2] + (mDown[2] - a[2]) * pr
+        val b = if (pb < 0f) a[3] + (r[3] - REST_PILL[3]) * ky else a[3] + (mDown[3] - a[3]) * pb
+        val cpb = pb.coerceIn(0f, 1f)
+        val sy = ky + (mk - ky) * cpb
+        val t = a[1] + (mDown[1] - a[1]) * cpb + (r[1] - REST_PILL[1]) * sy
+        return if (up) floatArrayOf(l, 2f * cy - b, rr, 2f * cy - t) else floatArrayOf(l, t, rr, b)
+    }
+
+    /** نصف القطر: نفس منحنى الفيديو، مقيس على حجم القائمة الحقيقي ومقصوص على نصف أصغر ضلع. */
+    fun radius(raw: Float, r: FloatArray): Float =
+        min(raw * finalRadius / FINAL_R, min(r[2] - r[0], r[3] - r[1]) / 2f)
+}
+
+private const val FINAL_R = 94f   // نصف قطر البطاقة النهائي في الفيديو
+
+// ---------------------------------------------------------------------------
+// Overlay
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun MorphOverlay(
+    state: LiquidMenuState,
+    req: LiquidMenuRequest,
+    dark: Boolean,
+    accent: Color,
+    textColor: Color,
+) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val noRipple = remember { MutableInteractionSource() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var screen by remember { mutableStateOf(IntSize.Zero) }
+
+    val menuColor = if (dark) Color(0xFF212126) else Color(0xFFF1F1F6)
+    val rimColor = if (dark) Color.White else Color.Black
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .onSizeChanged { screen = it }
+    ) {
+        if (screen == IntSize.Zero) return@Box
+
+        val options = req.options()
+        val geo = remember(req, screen, options, origin) {
+            with(density) {
+                val rowH = ROW_H.dp.toPx()
+                val vPad = V_PAD.dp.toPx()
+                val hPad = H_PAD.dp.toPx()
+                val margin = 12.dp.toPx()
+                val style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                val widest = options.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
+                val w = max(widest + 2f * hPad, 150.dp.toPx())
+                val h = options.size * rowH + 2f * vPad
+
+                // النص بإحداثيات الـ overlay + هوامش عشان الـ pill يكون أكبر شوي من النص
+                val b = req.anchor.translate(-origin.x, -origin.y)
+                val a = floatArrayOf(b.left - 10.dp.toPx(), b.top - 6.dp.toPx(), b.right + 10.dp.toPx(), b.bottom + 6.dp.toPx())
+
+                // أفقياً: القائمة تطلع من جهة النص (يسار الشاشة -> تمتد يمين، والعكس)
+                var l = if ((a[0] + a[2]) / 2f < screen.width / 2f) a[0] else a[2] - w
+                l = l.coerceIn(margin, max(margin, screen.width - margin - w))
+
+                // عمودياً: القائمة تبدأ من مكان النص نفسه (مثل الأصل: الـ pill هو أعلى البطاقة) وتمتد تحت،
+                // وإذا ما كفى المكان تمتد فوق
+                val up = a[1] + h > screen.height - margin && a[3] - h > margin
+                val top = if (up) a[3] - h else a[1]
+                val m = floatArrayOf(l, top, l + w, top + h)
+                val cyA = (a[1] + a[3]) / 2f
+                val mDown = if (up) floatArrayOf(m[0], 2f * cyA - m[3], m[2], 2f * cyA - m[1]) else m
+                MenuGeo(a, m, mDown, up, w, h, finalRadius = 22.dp.toPx())
+            }
+        }
+
+        val fr = frameFor(state.phase, state.clock.value)
+        val t = state.clock.value
+        val u = screen.width / REF_W
+        val gooScale = ((geo.a[3] - geo.a[1]) / (REST_PILL[3] - REST_PILL[1])).coerceIn(0.4f, 1f)
+        val goo = remember(u, gooScale) { if (Build.VERSION.SDK_INT >= 31) gooEffect(9f * u * gooScale) else null }
+
+        val body = fr.body?.let { geo.map(it) }
+        val pill = fr.pill?.let { geo.map(it) }
+        val rawR = when (state.phase) {
+            Phase.Opening -> OPEN_R.eval(t)[0]
+            Phase.Closing -> CLOSE_R.eval(t)[0]
+            else -> FINAL_R
+        }
+        val bodyR = body?.let { geo.radius(rawR, it) } ?: 0f
+
+        // الضغطة: الـ pill يلمع شوي ثم القطرة تهدأ للون القائمة (نفس منحنى الرمادي حق الفيديو)
+        val pressed = lerp(menuColor, rimColor, 0.14f)
+        val bodyColor = lerp(menuColor, pressed, ((fr.bodyGray - 31f) / (86f - 31f)).coerceIn(0f, 1f))
+        val pillColor = lerp(menuColor, pressed, ((fr.pillGray - 31f) / (87f - 31f)).coerceIn(0f, 1f))
+        // النص ما عنده خلفية دائمة: الـ pill يطلع بنعومة أول الفتح ويذوب بعد ما يستقر وقت الإغلاق
+        val pillFade = when (state.phase) {
+            Phase.Opening -> smooth01(t / 0.03f)
+            Phase.Closing -> 1f - smooth01((t - 0.40f) / 0.17f)
+            else -> 1f
+        }
+
+        // 0) يمنع اللمس يوصل للصفحة تحت، وأي ضغطة برا القائمة تسكّرها (وقت Open فقط)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(interactionSource = noRipple, indication = null) { state.close() }
+        )
+
+        // 1) الـ pill + جسم القائمة (الـ goo يدمجهم وقت الإغلاق)
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                if (fr.goo) renderEffect = goo
+            }
+        ) {
+            pill?.takeIf { fr.pillShape }?.let { p ->
+                val w = p[2] - p[0]
+                val h = p[3] - p[1]
+                drawRoundRect(
+                    pillColor.copy(alpha = fr.pillAlpha * pillFade),
+                    Offset(p[0], p[1]), Size(w, h), CornerRadius(min(w, h) / 2f),
+                )
+            }
+            body?.let { b ->
+                drawRoundRect(
+                    bodyColor,
+                    Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), CornerRadius(bodyR),
+                )
+            }
+        }
+
+        // 2) النص نفسه (القيمة + السهمين): يتحرك مع الـ pill ويذوب، وعند الإغلاق يرجع بنفس الحجم الثابت
+        if (pill != null && fr.pillContent > 0.01f) {
+            val aw = geo.a[2] - geo.a[0]
+            val ah = geo.a[3] - geo.a[1]
+            val cx = if (fr.iconFixed) (geo.a[0] + geo.a[2]) / 2f else (pill[0] + pill[2]) / 2f
+            val cy = (pill[1] + pill[3]) / 2f
+            val k = if (fr.iconFixed) 0.7f + 0.3f * fr.pillContent else ((pill[2] - pill[0]) / aw).coerceAtLeast(0f)
+            Box(
+                Modifier
+                    .absoluteOffset { IntOffset((cx - aw / 2f).roundToInt(), (cy - ah / 2f).roundToInt()) }
+                    .size(with(density) { aw.toDp() }, with(density) { ah.toDp() })
+                    .graphicsLayer {
+                        scaleX = k
+                        scaleY = k
+                        alpha = (fr.pillContent * fr.pillAlpha).coerceIn(0f, 1f)
+                    },
+                contentAlignment = Alignment.Center
+            ) { req.anchorContent() }
+        }
+
+        // 3) محتوى القائمة (الخيارات): يطلع من البلور داخل الجسم، مقصوص على شكله
+        val menu = fr.menu
+        if (menu != null && body != null && state.phase != Phase.Open) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    clip = true
+                    shape = BoxShape(body[0], body[1], body[2], body[3], bodyR)
+                }
+            ) {
+                val cx = (body[0] + body[2]) / 2f
+                val cy = (body[1] + body[3]) / 2f
+                val blurK = geo.w / CARD_W
+                Box(
+                    Modifier
+                        .absoluteOffset { IntOffset((cx - geo.w / 2f).roundToInt(), (cy - geo.h / 2f).roundToInt()) }
+                        .size(with(density) { geo.w.toDp() }, with(density) { geo.h.toDp() })
+                        .graphicsLayer {
+                            scaleX = menu[2]
+                            scaleY = menu[2]
+                            alpha = menu[1]
+                            if (menu[0] > 0.3f && Build.VERSION.SDK_INT >= 31) {
+                                renderEffect = BlurEffect(menu[0] * blurK, menu[0] * blurK, TileMode.Decal)
+                            }
+                        }
+                ) {
+                    MenuItems(req, textColor, accent, noRipple, onPick = {})
+                }
+            }
+        }
+
+        // 4) حافة الزجاج الرفيعة
+        if (fr.rim > 0.01f) {
+            Canvas(Modifier.fillMaxSize()) {
+                fun rim(b: FloatArray, r: Float, a: Float) {
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            listOf(rimColor.copy(alpha = 0.20f * a), rimColor.copy(alpha = 0.05f * a)),
+                            startY = b[1], endY = b[3],
+                        ),
+                        Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), CornerRadius(r),
+                        style = Stroke(1.2.dp.toPx()),
+                    )
+                }
+                pill?.takeIf { fr.pillShape }?.let { p -> rim(p, min(p[2] - p[0], p[3] - p[1]) / 2f, fr.pillAlpha * fr.rim * pillFade) }
+                body?.let { b -> rim(b, bodyR, fr.rim) }
+            }
+        }
+
+        // 5) وقت ما تستقر القائمة: نسخة قابلة للضغط فوق الحاجز (الصفوف تاخذ ضغطتها بنفسها)
+        if (state.phase == Phase.Open) {
+            Box(
+                Modifier
+                    .absoluteOffset { IntOffset(geo.m[0].roundToInt(), geo.m[1].roundToInt()) }
+                    .size(with(density) { geo.w.toDp() }, with(density) { geo.h.toDp() })
+                    .graphicsLayer {
+                        clip = true
+                        shape = BoxShape(0f, 0f, geo.w, geo.h, geo.finalRadius)
+                    }
+            ) {
+                MenuItems(req, textColor, accent, noRipple) { i ->
+                    req.onSelect(i)
+                    state.close()
+                }
+            }
+        }
+    }
+}
+
+private const val ROW_H = 52
+private const val V_PAD = 6
+private const val H_PAD = 18
+
+@Composable
+private fun MenuItems(
+    req: LiquidMenuRequest,
+    textColor: Color,
+    accent: Color,
+    src: MutableInteractionSource,
+    onPick: (Int) -> Unit,
+) {
+    val options = req.options()
+    val selected = req.selected()
+    Column(Modifier.fillMaxSize().padding(vertical = V_PAD.dp)) {
+        options.forEachIndexed { i, label ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(ROW_H.dp)
+                    .clickable(interactionSource = src, indication = null) { onPick(i) }
+                    .padding(horizontal = H_PAD.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    label,
+                    color = if (i == selected) accent else textColor,
+                    fontSize = 17.sp,
+                    fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}

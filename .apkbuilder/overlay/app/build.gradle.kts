@@ -11,14 +11,29 @@ android {
         applicationId = "com.xezn.imageresizer"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // كل بناء ياخذ versionCode أعلى من اللي قبله (دقائق منذ 1970)، فالتحديث ينزل فوق القديم دايماً
+        versionCode = (System.currentTimeMillis() / 60000L).toInt()
+        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "dev"}"
+    }
+
+    // توقيع ثابت: نفس الملف imageresizer-release.jks لكل بناء (debug و release)،
+    // فكل APK جديد ينزل "تحديث" فوق النسخة المثبتة بدون ما تحذف التطبيق.
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("imageresizer-release.jks")
+            storePassword = "xezn-imageresizer-2026"
+            keyAlias = "imageresizer"
+            keyPassword = "xezn-imageresizer-2026"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 

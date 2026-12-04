@@ -21,17 +21,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -42,6 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xezn.imageresizer.anim.LiquidMenuRequest
+import com.xezn.imageresizer.anim.LocalLiquidMenu
 
 /*
  * مكوّنات قوائم iOS المجمّعة (grouped list): بطاقة داكنة بزوايا كبيرة، صفوف بأيقونة ملوّنة،
@@ -173,7 +178,10 @@ fun IosValueRow(
     }
 }
 
-/** صف قائمة منسدلة (مثل iOS pull-down): القيمة الحالية + سهمين، والضغط يفتح الخيارات. */
+/**
+ * صف قائمة منسدلة: القيمة الحالية + سهمين. الضغط يشغّل انيميشن LiquidMenuMorph:
+ * النص نفسه يتحرك ويتحول لقطرة ثم لقائمة، وعند الإغلاق ترجع القائمة وتذوب داخل النص.
+ */
 @Composable
 fun IosMenuRow(
     ui: UiCtx,
@@ -184,31 +192,46 @@ fun IosMenuRow(
     icon: Int? = null,
     iconBg: Color = Color.Gray
 ) {
-    var open by remember { mutableStateOf(false) }
-    IosRow(ui, title, icon = icon, iconBg = iconBg, onClick = { open = true }) {
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(options.getOrElse(selected) { "" }, color = ui.subText, fontSize = 17.sp)
-                IosChevron(ui, upDown = true)
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEachIndexed { i, label ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                label,
-                                color = if (i == selected) ui.accent else ui.text,
-                                fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        onClick = {
-                            open = false
-                            onSelect(i)
-                        }
+    val menu = LocalLiquidMenu.current
+    val key = remember { Any() }
+    // الـ overlay يقرأ آخر قيمة دايماً (حتى لو تغيرت وقت الإغلاق)
+    val curOptions by rememberUpdatedState(options)
+    val curSelected by rememberUpdatedState(selected)
+    val curOnSelect by rememberUpdatedState(onSelect)
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+
+    // نفس مظهر النص بالضبط: يُستخدم في الصف وفي الـ overlay
+    val anchorContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(curOptions.getOrElse(curSelected) { "" }, color = ui.subText, fontSize = 17.sp)
+            IosChevron(ui, upDown = true)
+        }
+    }
+    val hidden = menu != null && menu.activeKey == key
+
+    IosRow(
+        ui, title, icon = icon, iconBg = iconBg,
+        onClick = {
+            val b = bounds
+            if (menu != null && b != null) {
+                menu.open(
+                    LiquidMenuRequest(
+                        key = key,
+                        anchor = b,
+                        options = { curOptions },
+                        selected = { curSelected },
+                        onSelect = { curOnSelect(it) },
+                        anchorContent = anchorContent
                     )
-                }
+                )
             }
         }
+    ) {
+        Box(
+            Modifier
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .graphicsLayer { alpha = if (hidden) 0f else 1f }
+        ) { anchorContent() }
     }
 }
 

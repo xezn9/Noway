@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.xezn.imageresizer.anim.LiquidMenuHost
 import com.xezn.imageresizer.anim.TabRevealHost
 import com.xezn.imageresizer.liquid.LiquidBottomTab
 import com.xezn.imageresizer.liquid.LiquidBottomTabs
@@ -108,6 +109,13 @@ fun App(settings: SettingsStore) {
             var barBounds by remember { mutableStateOf<Rect?>(null) }
             var hostOrigin by remember { mutableStateOf(Offset.Zero) }
 
+            // القوائم المنسدلة (LiquidMenuMorph) تنرسم فوق كل شي، حتى الشريط السفلي
+            LiquidMenuHost(
+                dark = dark,
+                accent = accent,
+                textColor = if (dark) Color.White else Color(0xFF101828),
+                modifier = Modifier.fillMaxSize()
+            ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -186,6 +194,7 @@ fun App(settings: SettingsStore) {
                         }
                     }
                 }
+            }
             }
         }
     }

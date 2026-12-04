@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import com.kyant.backdrop.catalog.components.LiquidToggle
 import com.xezn.imageresizer.anim.Cascade
+import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -528,17 +529,22 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 iconBg = IosColors.Purple
             )
             if (settings.useCustomName) {
-                IosDivider(ui)
-                IosFieldRow(
-                    ui = ui,
-                    title = "الاسم المخصص",
-                    value = settings.customName,
-                    placeholder = "اكتب الاسم",
-                    keyboardType = KeyboardType.Text,
-                    icon = R.drawable.ic_row_text,
-                    iconBg = IosColors.Purple,
-                    onChange = { settings.updateCustomName(it) }
-                )
+                // يظهر بانيميشن FadeIn من HyperSpring (حاد تدريجياً)
+                FadeIn(0) {
+                    Column {
+                        IosDivider(ui)
+                        IosFieldRow(
+                            ui = ui,
+                            title = "الاسم المخصص",
+                            value = settings.customName,
+                            placeholder = "اكتب الاسم",
+                            keyboardType = KeyboardType.Text,
+                            icon = R.drawable.ic_row_text,
+                            iconBg = IosColors.Purple,
+                            onChange = { settings.updateCustomName(it) }
+                        )
+                    }
+                }
             }
         }
 
@@ -564,15 +570,19 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 iconBg = IosColors.Blue
             )
             if (settings.useCustomFolder) {
-                IosDivider(ui)
-                IosValueRow(
-                    ui = ui,
-                    title = "اختيار المجلد",
-                    value = folderName ?: "",
-                    icon = R.drawable.ic_row_folder,
-                    iconBg = IosColors.Cyan,
-                    onClick = { folderPicker.launch(null) }
-                )
+                FadeIn(0) {
+                    Column {
+                        IosDivider(ui)
+                        IosValueRow(
+                            ui = ui,
+                            title = "اختيار المجلد",
+                            value = folderName ?: "",
+                            icon = R.drawable.ic_row_folder,
+                            iconBg = IosColors.Cyan,
+                            onClick = { folderPicker.launch(null) }
+                        )
+                    }
+                }
             }
         }
 
