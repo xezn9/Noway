@@ -83,6 +83,7 @@ fun App(settings: SettingsStore) {
     }
 
     val gallery = remember { GalleryState() }
+    val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
 
@@ -98,7 +99,8 @@ fun App(settings: SettingsStore) {
     MaterialTheme(colorScheme = colorScheme) {
         CompositionLocalProvider(
             LocalLayoutDirection provides LayoutDirection.Rtl,
-            LocalGallery provides gallery
+            LocalGallery provides gallery,
+            LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
             val uiForContent = UiCtx(backdropBg, dark, accent)

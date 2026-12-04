@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import com.kyant.backdrop.catalog.components.LiquidSlider
 import com.kyant.backdrop.catalog.components.LiquidToggle
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
@@ -471,6 +474,40 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
     SaltwakeContact(revealBase) { url -> openLink(ctx, url) }
 }
 
+/** صف سلايدر: [أيقونة] العنوان ... النسبة، وتحته LiquidSlider */
+@Composable
+private fun GlassSliderRow(
+    ui: UiCtx,
+    title: String,
+    icon: Int,
+    iconBg: Color,
+    value: Float,
+    onChange: (Float) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IosIcon(icon, iconBg)
+            Spacer(Modifier.width(12.dp))
+            Text(title, color = ui.text, fontSize = 17.sp)
+            Spacer(Modifier.weight(1f))
+            Text("${(value * 100f).roundToInt()}%", color = ui.subText, fontSize = 15.sp)
+        }
+        LiquidSlider(
+            value = { value },
+            onValueChange = onChange,
+            valueRange = 0f..1f,
+            visibilityThreshold = 0.001f,
+            backdrop = ui.backdrop,
+            dark = ui.dark
+        )
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /*  تبويب 4: الإعدادات                                                  */
 /* ------------------------------------------------------------------ */
@@ -581,6 +618,39 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     backdrop = ui.backdrop,
                     dark = ui.dark
                 )
+            }
+        }
+
+        Section(c, ui, footer = "تتحكم بالشريط السفلي والأزرار الزجاجية، وتشوف التغيير مباشرة وأنت تسحب.") {
+            GlassSliderRow(
+                ui = ui,
+                title = "الشفافية",
+                icon = R.drawable.ic_row_palette,
+                iconBg = IosColors.Cyan,
+                value = settings.transparency,
+                onChange = { settings.updateTransparency(it) }
+            )
+            IosDivider(ui)
+            GlassSliderRow(
+                ui = ui,
+                title = "الضبابية",
+                icon = R.drawable.ic_row_photo,
+                iconBg = IosColors.Indigo,
+                value = settings.blurLevel,
+                onChange = { settings.updateBlur(it) }
+            )
+            IosDivider(ui)
+            GlassSliderRow(
+                ui = ui,
+                title = "الانكسار",
+                icon = R.drawable.ic_row_app,
+                iconBg = IosColors.Purple,
+                value = settings.refraction,
+                onChange = { settings.updateRefraction(it) }
+            )
+            IosDivider(ui)
+            IosRow(ui, "إعادة الضبط", onClick = { settings.resetBarControls() }) {
+                IosChevron(ui)
             }
         }
 

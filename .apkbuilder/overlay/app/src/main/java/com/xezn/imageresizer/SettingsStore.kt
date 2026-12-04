@@ -50,9 +50,11 @@ class SettingsStore(context: Context) {
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
-    var refraction by mutableFloatStateOf(prefs.getFloat("refraction", 0.7f))
+    var refraction by mutableFloatStateOf(prefs.getFloat("glass_refraction", 0.5f))
         private set
-    var blurLevel by mutableFloatStateOf(prefs.getFloat("blur_level", 0.4f))
+    var blurLevel by mutableFloatStateOf(prefs.getFloat("glass_blur", 1f / 3f))
+        private set
+    var transparency by mutableFloatStateOf(prefs.getFloat("glass_transparency", 0.5f))
         private set
     var iridescence by mutableFloatStateOf(prefs.getFloat("iridescence", 0.35f))
         private set
@@ -94,12 +96,12 @@ class SettingsStore(context: Context) {
 
     fun updateRefraction(value: Float) {
         refraction = value
-        prefs.edit().putFloat("refraction", value).apply()
+        prefs.edit().putFloat("glass_refraction", value).apply()
     }
 
     fun updateBlur(value: Float) {
         blurLevel = value
-        prefs.edit().putFloat("blur_level", value).apply()
+        prefs.edit().putFloat("glass_blur", value).apply()
     }
 
     fun updateIridescence(value: Float) {
@@ -107,9 +109,16 @@ class SettingsStore(context: Context) {
         prefs.edit().putFloat("iridescence", value).apply()
     }
 
+    fun updateTransparency(value: Float) {
+        transparency = value
+        prefs.edit().putFloat("glass_transparency", value).apply()
+    }
+
+    /** يرجّع الشفافية والضبابية والانكسار للقيم الافتراضية */
     fun resetBarControls() {
-        updateRefraction(0.7f)
-        updateBlur(0.4f)
+        updateTransparency(0.5f)
+        updateBlur(1f / 3f)
+        updateRefraction(0.5f)
         updateIridescence(0.35f)
     }
 

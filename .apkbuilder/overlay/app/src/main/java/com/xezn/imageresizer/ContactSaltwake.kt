@@ -7,12 +7,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -338,6 +340,15 @@ fun SaltwakeContact(revealBase: Int, onOpen: (String) -> Unit) {
     // t = الوقت بالثواني (للموج)، p = تقدّم المشهد من 0 (سفينة كبيرة) إلى 1 (القبطان والنص)
     val tState = remember { mutableFloatStateOf(0f) }
     val pState = remember { mutableFloatStateOf(0f) }
+    // nav: [0]=p وقت بداية الحركة، [1]=الهدف، [2]=وقت بداية الحركة (ms)، [3]=الوقت الحالي (ms)
+    val nav: FloatArray = remember { floatArrayOf(0f, 1f, 0f, 0f) }
+    val go: (Float) -> Unit = { to ->
+        if (nav[1] != to) {
+            nav[0] = pState.floatValue
+            nav[1] = to
+            nav[2] = nav[3]
+        }
+    }
     LaunchedEffect(Unit) {
         delay(revealBase.toLong())
         var start = -1L
@@ -345,8 +356,9 @@ fun SaltwakeContact(revealBase: Int, onOpen: (String) -> Unit) {
             androidx.compose.runtime.withFrameNanos { now ->
                 if (start < 0L) start = now
                 val ms = (now - start) / 1_000_000f
+                nav[3] = ms
                 tState.floatValue = ms / 1000f
-                pState.floatValue = easeIO(seg(ms, 0f, 2100f))
+                pState.floatValue = mix(nav[0], nav[1], easeIO(seg(ms, nav[2], nav[2] + 2100f)))
             }
         }
     }
@@ -366,10 +378,23 @@ fun SaltwakeContact(revealBase: Int, onOpen: (String) -> Unit) {
         }
     }
 
+    val density0 = LocalDensity.current
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(PAPER)
+            .pointerInput(Unit) {
+                // سحب لأسفل = ترجع السفينة، سحب للأعلى = يرجع القرصان
+                val threshold = 36f * density0.density
+                var acc = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { acc = 0f },
+                    onVerticalDrag = { _, dy -> acc += dy },
+                    onDragEnd = {
+                        if (acc > threshold) go(0f) else if (acc < -threshold) go(1f)
+                    }
+                )
+            }
     ) {
         val density = LocalDensity.current
         val dp1 = density.density
@@ -474,18 +499,25 @@ fun SaltwakeContact(revealBase: Int, onOpen: (String) -> Unit) {
         fun dpU(v: Float): Dp = with(density) { (v * S).toDp() }
         fun spU(v: Float): TextUnit = with(density) { (v * S).toSp() }
 
-        val reserve = 90f * dp1 / S                      // مكان الشريط السفلي بوحدات المشهد
-        val blockTop = (DH - DY - reserve - 392f).coerceAtMost(1030f).coerceAtLeast(860f)
+        // الكتلة تنثبت من تحت: فوق الشريط السفلي مباشرة (ارتفاعه ~84dp) مع فراغ يكفي ظل الزر
+        val navBottom = WindowInsets.navigationBars.getBottom(density).toFloat()
+        val leftPx = fl + (DX + 64f) * S
+        val rightPx = W - (fl + (DX + 744f) * S)
 
         Column(
             Modifier
-                .offset { IntOffset((fl + (DX + 64f) * S).roundToInt(), (ft + (DY + blockTop) * S).roundToInt()) }
-                .width(dpU(680f))
+                .fillMaxSize()
+                .absolutePadding(
+                    left = with(density) { leftPx.toDp() },
+                    right = with(density) { rightPx.toDp() },
+                    bottom = with(density) { (navBottom + 112f * dp1).toDp() }
+                ),
+            verticalArrangement = Arrangement.Bottom
         ) {
             Text(
                 "تواصل",
                 style = TextStyle(
-                    fontFamily = LALEZAR, fontSize = spU(100f), lineHeight = spU(118f),
+                    fontFamily = LALEZAR, fontSize = spU(100f), lineHeight = spU(108f),
                     color = INK, textAlign = TextAlign.Start
                 ),
                 modifier = Modifier

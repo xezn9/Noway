@@ -66,6 +66,7 @@ fun GlassButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val glass = LocalGlass.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -81,14 +82,16 @@ fun GlassButton(
                 shape = { Capsule() },
                 effects = {
                     vibrancy()
-                    blur(2f.dp.toPx())
-                    lens(12f.dp.toPx(), 24f.dp.toPx())
+                    val bl = 6f.dp.toPx() * glass.blur
+                    if (bl > 0.3f) blur(bl)
+                    val ls = glass.lensScale
+                    if (ls > 0.02f) lens(12f.dp.toPx() * ls, 24f.dp.toPx() * ls)
                 },
                 layerBlock = {
                     scaleX = scale
                     scaleY = scale
                 },
-                onDrawSurface = { drawRect(tint.copy(alpha = 0.75f)) }
+                onDrawSurface = { drawRect(tint.copy(alpha = (0.75f * glass.tintScale).coerceIn(0.12f, 1f))) }
             )
             .clickable(
                 interactionSource = interaction,

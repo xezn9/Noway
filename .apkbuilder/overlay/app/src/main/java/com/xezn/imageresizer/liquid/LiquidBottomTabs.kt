@@ -55,6 +55,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
+import com.xezn.imageresizer.LocalGlass
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -76,9 +77,8 @@ fun LiquidBottomTabs(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
-    val containerColor =
-        if (!dark) Color(0xFFFAFAFA).copy(0.4f)
-        else Color(0xFF121212).copy(0.4f)
+    val glass = LocalGlass.current
+    val containerBase = if (!dark) Color(0xFFFAFAFA) else Color(0xFF121212)
 
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -176,8 +176,10 @@ fun LiquidBottomTabs(
                     shape = { Capsule() },
                     effects = {
                         vibrancy()
-                        blur(8f.dp.toPx())
-                        lens(24f.dp.toPx(), 24f.dp.toPx())
+                        val bl = glass.blurDp.dp.toPx()
+                        if (bl > 0.5f) blur(bl)
+                        val ls = glass.lensScale
+                        if (ls > 0.02f) lens(24f.dp.toPx() * ls, 24f.dp.toPx() * ls)
                     },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
@@ -185,7 +187,7 @@ fun LiquidBottomTabs(
                         scaleX = scale
                         scaleY = scale
                     },
-                    onDrawSurface = { drawRect(containerColor) }
+                    onDrawSurface = { drawRect(containerBase.copy(alpha = glass.surfaceAlpha)) }
                 )
                 .then(interactiveHighlight.modifier)
                 .height(64f.dp)
@@ -215,17 +217,19 @@ fun LiquidBottomTabs(
                         effects = {
                             val progress = dampedDragAnimation.pressProgress
                             vibrancy()
-                            blur(8f.dp.toPx())
+                            val bl = glass.blurDp.dp.toPx()
+                            if (bl > 0.5f) blur(bl)
+                            val ls = glass.lensScale
                             lens(
-                                24f.dp.toPx() * progress,
-                                24f.dp.toPx() * progress
+                                24f.dp.toPx() * progress * ls,
+                                24f.dp.toPx() * progress * ls
                             )
                         },
                         highlight = {
                             val progress = dampedDragAnimation.pressProgress
                             Highlight.Default.copy(alpha = progress)
                         },
-                        onDrawSurface = { drawRect(containerColor) }
+                        onDrawSurface = { drawRect(containerBase.copy(alpha = glass.surfaceAlpha)) }
                     )
                     .then(interactiveHighlight.modifier)
                     .height(56f.dp)
@@ -253,9 +257,10 @@ fun LiquidBottomTabs(
                     shape = { Capsule() },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
+                        val ls = glass.lensScale
                         lens(
-                            10f.dp.toPx() * progress,
-                            14f.dp.toPx() * progress,
+                            10f.dp.toPx() * progress * ls,
+                            14f.dp.toPx() * progress * ls,
                             chromaticAberration = true
                         )
                     },
