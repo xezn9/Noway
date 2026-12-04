@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(settings: SettingsStore) {
     val dark = settings.darkMode
-    val accent = AccentColors[settings.accentIndex]
+    val accent = settings.accentColor
     var tab by rememberSaveable { mutableStateOf(0) }
 
     val view = LocalView.current

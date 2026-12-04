@@ -71,6 +71,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+private val IconBgRes = listOf(
+    R.drawable.ic_icon_bg_0, R.drawable.ic_icon_bg_1, R.drawable.ic_icon_bg_2,
+    R.drawable.ic_icon_bg_3, R.drawable.ic_icon_bg_4, R.drawable.ic_icon_bg_5
+)
+private val IconFgRes = listOf(
+    R.drawable.ic_icon_fg_0, R.drawable.ic_icon_fg_1, R.drawable.ic_icon_fg_2,
+    R.drawable.ic_icon_fg_3, R.drawable.ic_icon_fg_4, R.drawable.ic_icon_fg_5
+)
+
 private fun toast(ctx: Context, msg: String) {
     Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 }
@@ -663,13 +672,12 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconBackgrounds.forEachIndexed { i, bg ->
+                IconBackgrounds.indices.forEach { i ->
                     val selected = settings.iconIndex == i
                     Box(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(bg)
                             .border(
                                 if (selected) 3.dp else 1.dp,
                                 if (selected) ui.text else Color.White.copy(alpha = 0.3f),
@@ -680,12 +688,16 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                                 toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
                             }
                     ) {
+                        // نفس الأيقونة الحقيقية: الخلفية + الرمز (الجزء الظاهر من الأيقونة التكيّفية هو الوسط)
                         Image(
-                            painter = painterResource(R.drawable.ic_launcher_fg),
+                            painter = painterResource(IconBgRes[i]),
                             contentDescription = null,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .scale(1.7f)
+                            modifier = Modifier.fillMaxSize().scale(1.5f)
+                        )
+                        Image(
+                            painter = painterResource(IconFgRes[i]),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize().scale(1.5f)
                         )
                     }
                 }
@@ -708,7 +720,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     ) {
                         rowColors.forEachIndexed { colIndex, col ->
                             val index = rowIndex * 7 + colIndex
-                            val selected = settings.accentIndex == index
+                            val selected = !settings.customAccent && settings.accentIndex == index
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
@@ -725,6 +737,10 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     }
                 }
             }
+        }
+
+        Section(c, ui, footer = "اسحب لأي لون تريده، والتغيير ينطبق على التطبيق كله مباشرة.") {
+            CustomAccentRows(ui, settings)
         }
     }
 }

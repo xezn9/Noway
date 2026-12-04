@@ -14,7 +14,12 @@ val AccentColors: List<Color> = listOf(
     Color(0xFF2D6BFF), Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFFEF4444),
     Color(0xFFF97316), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF14B8A6),
     Color(0xFF06B6D4), Color(0xFF4F46E5), Color(0xFF84CC16), Color(0xFFF43F5E),
-    Color(0xFF64748B), Color(0xFF92400E)
+    Color(0xFF64748B), Color(0xFF92400E),
+    // ألوان إضافية
+    Color(0xFF0EA5E9), Color(0xFFD946EF), Color(0xFFA855F7), Color(0xFFEAB308),
+    Color(0xFF22C55E), Color(0xFF2DD4BF), Color(0xFFFF6B6B), Color(0xFFFDBA74),
+    Color(0xFF1E3A8A), Color(0xFF9F1239), Color(0xFF65A30D), Color(0xFFD6B88A),
+    Color(0xFFE5E7EB), Color(0xFFFACC15)
 )
 
 val IconBackgrounds: List<Color> = listOf(
@@ -47,6 +52,14 @@ class SettingsStore(context: Context) {
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
     var accentIndex by mutableIntStateOf(prefs.getInt("accent_index", 0).coerceIn(0, AccentColors.size - 1))
+        private set
+    var customAccent by mutableStateOf(prefs.getBoolean("accent_custom", false))
+        private set
+    var accentHue by mutableFloatStateOf(prefs.getFloat("accent_h", 210f))
+        private set
+    var accentSat by mutableFloatStateOf(prefs.getFloat("accent_s", 0.85f))
+        private set
+    var accentVal by mutableFloatStateOf(prefs.getFloat("accent_v", 1f))
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
@@ -89,9 +102,28 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean("dark_mode", value).apply()
     }
 
+    /** لون التطبيق الحالي: الجاهز المختار، أو اللون المخصص (HSV) لو فعّله المستخدم */
+    val accentColor: Color
+        get() = if (customAccent) hsvColor(accentHue, accentSat, accentVal)
+        else AccentColors[accentIndex]
+
     fun updateAccent(value: Int) {
         accentIndex = value
-        prefs.edit().putInt("accent_index", value).apply()
+        customAccent = false
+        prefs.edit().putInt("accent_index", value).putBoolean("accent_custom", false).apply()
+    }
+
+    fun updateCustomAccent(h: Float = accentHue, s: Float = accentSat, v: Float = accentVal) {
+        accentHue = h.coerceIn(0f, 359.9f)
+        accentSat = s.coerceIn(0f, 1f)
+        accentVal = v.coerceIn(0f, 1f)
+        customAccent = true
+        prefs.edit()
+            .putFloat("accent_h", accentHue)
+            .putFloat("accent_s", accentSat)
+            .putFloat("accent_v", accentVal)
+            .putBoolean("accent_custom", true)
+            .apply()
     }
 
     fun updateRefraction(value: Float) {
