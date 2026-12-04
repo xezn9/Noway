@@ -1,0 +1,266 @@
+package com.xezn.imageresizer
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/*
+ * مكوّنات قوائم iOS المجمّعة (grouped list): بطاقة داكنة بزوايا كبيرة، صفوف بأيقونة ملوّنة،
+ * فواصل رفيعة، سهم جانبي، وشرح صغير تحت المجموعة.
+ */
+
+val UiCtx.cardBg: Color get() = if (dark) Color(0xFF1C1C1E) else Color.White
+val UiCtx.dividerColor: Color get() = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.12f)
+
+/** المجموعة: بطاقة واحدة فيها عدة صفوف. */
+@Composable
+fun IosGroup(ui: UiCtx, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(ui.cardBg),
+        content = content
+    )
+}
+
+/** فاصل بين صفين. withIcon = الصف اللي فوقه فيه أيقونة، فالفاصل يبدأ من النص مو من الحافة. */
+@Composable
+fun IosDivider(ui: UiCtx, withIcon: Boolean = true) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = if (withIcon) 58.dp else 16.dp, end = 16.dp)
+            .height(0.5.dp)
+            .background(ui.dividerColor)
+    )
+}
+
+/** الشرح الصغير الرمادي تحت المجموعة. */
+@Composable
+fun IosFooter(ui: UiCtx, text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = ui.subText,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+    )
+}
+
+/** المربع الملوّن اللي فيه الأيقونة. */
+@Composable
+fun IosIcon(icon: Int, bg: Color) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+fun IosChevron(ui: UiCtx, upDown: Boolean = false) {
+    Image(
+        painter = painterResource(if (upDown) R.drawable.ic_chevron_updown else R.drawable.ic_chevron),
+        contentDescription = null,
+        modifier = Modifier.size(if (upDown) 18.dp else 16.dp),
+        colorFilter = ColorFilter.tint(ui.subText.copy(alpha = 0.75f))
+    )
+}
+
+/**
+ * صف عام: [أيقونة] العنوان ........ trailing.
+ * fillTrailing = true لما الـ trailing يبي ياخذ كل المساحة الباقية (مثل خانة الكتابة).
+ */
+@Composable
+fun IosRow(
+    ui: UiCtx,
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: Int? = null,
+    iconBg: Color = Color.Gray,
+    onClick: (() -> Unit)? = null,
+    fillTrailing: Boolean = false,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(if (pressed && onClick != null) ui.text.copy(alpha = 0.08f) else Color.Transparent)
+            .then(
+                if (onClick != null) Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick
+                ) else Modifier
+            )
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            IosIcon(icon, iconBg)
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(title, color = ui.text, fontSize = 17.sp)
+        if (!fillTrailing) Spacer(Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/** صف "القيمة + سهم" مثل "تاريخ الإنشاء ‹". */
+@Composable
+fun IosValueRow(
+    ui: UiCtx,
+    title: String,
+    value: String,
+    icon: Int? = null,
+    iconBg: Color = Color.Gray,
+    onClick: (() -> Unit)? = null
+) {
+    IosRow(ui, title, icon = icon, iconBg = iconBg, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (value.isNotEmpty()) Text(value, color = ui.subText, fontSize = 17.sp)
+            IosChevron(ui)
+        }
+    }
+}
+
+/** صف قائمة منسدلة (مثل iOS pull-down): القيمة الحالية + سهمين، والضغط يفتح الخيارات. */
+@Composable
+fun IosMenuRow(
+    ui: UiCtx,
+    title: String,
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    icon: Int? = null,
+    iconBg: Color = Color.Gray
+) {
+    var open by remember { mutableStateOf(false) }
+    IosRow(ui, title, icon = icon, iconBg = iconBg, onClick = { open = true }) {
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(options.getOrElse(selected) { "" }, color = ui.subText, fontSize = 17.sp)
+                IosChevron(ui, upDown = true)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEachIndexed { i, label ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                label,
+                                color = if (i == selected) ui.accent else ui.text,
+                                fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        onClick = {
+                            open = false
+                            onSelect(i)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** صف فيه خانة كتابة على الطرف الثاني. */
+@Composable
+fun IosFieldRow(
+    ui: UiCtx,
+    title: String,
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String = "",
+    keyboardType: KeyboardType = KeyboardType.Number,
+    icon: Int? = null,
+    iconBg: Color = Color.Gray
+) {
+    IosRow(ui, title, icon = icon, iconBg = iconBg, fillTrailing = true) {
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = ui.text, fontSize = 17.sp, textAlign = TextAlign.End),
+            cursorBrush = SolidColor(ui.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    if (value.isEmpty()) {
+                        Text(
+                            placeholder,
+                            color = ui.subText.copy(alpha = 0.6f),
+                            fontSize = 17.sp,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+    }
+}
+
+/** ألوان مربعات الأيقونات (نفس ألوان iOS). */
+object IosColors {
+    val Blue = Color(0xFF0A84FF)
+    val Indigo = Color(0xFF5E5CE6)
+    val Purple = Color(0xFFBF5AF2)
+    val Green = Color(0xFF30D158)
+    val Orange = Color(0xFFFF9F0A)
+    val Pink = Color(0xFFFF375F)
+    val Cyan = Color(0xFF32ADE6)
+    val Telegram = Color(0xFF229ED9)
+    val TikTok = Color(0xFFFE2C55)
+}

@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,25 +19,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,8 +59,8 @@ import androidx.documentfile.provider.DocumentFile
 import com.kyant.backdrop.catalog.components.LiquidToggle
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.POWER4_OUT
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -94,8 +90,8 @@ private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
 }
 
 /**
- * الصفحة تتمدد على كامل الشاشة: الـ padding حق شريط الحالة وشريط التنقل صار "داخل" الـ scroll،
- * فالبطاقات تمر تحت الشريطين بدل ما تنقص عند حافتهم.
+ * الصفحة تتمدد على كامل الشاشة: الـ padding حق شريط الحالة وشريط التنقل "داخل" الـ scroll،
+ * فالمحتوى يمر تحت الشريطين بدل ما ينقص عند حافتهم.
  */
 @Composable
 private fun ScreenColumn(revealBase: Int, content: @Composable ColumnScope.(Cascade) -> Unit) {
@@ -107,51 +103,38 @@ private fun ScreenColumn(revealBase: Int, content: @Composable ColumnScope.(Casc
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 130.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 130.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
         content = { this.content(cascade) }
     )
 }
 
+/** العنوان الكبير مثل iOS */
 @Composable
 private fun Title(ui: UiCtx, title: String, subtitle: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = ui.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = ui.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Text(subtitle, color = ui.subText, fontSize = 14.sp)
     }
 }
 
+/** مجموعة (بطاقة صفوف) + شرح صغير تحتها، وتطلع مع الـ Cascade. */
 @Composable
-private fun SectionLabel(ui: UiCtx, text: String) {
-    Text(text, color = ui.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-}
-
-@Composable
-private fun NumberField(
+private fun Section(
+    c: Cascade,
     ui: UiCtx,
-    value: String,
-    label: String,
-    onChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    footer: String? = null,
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        singleLine = true,
-        shape = RoundedCornerShape(18.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = ui.accent,
-            unfocusedBorderColor = ui.subText.copy(alpha = 0.5f),
-            focusedLabelColor = ui.accent,
-            unfocusedLabelColor = ui.subText,
-            cursorColor = ui.accent,
-            focusedTextColor = ui.text,
-            unfocusedTextColor = ui.text
-        ),
-        modifier = modifier
-    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .rise(c),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        IosGroup(ui, content = content)
+        if (footer != null) IosFooter(ui, footer)
+    }
 }
 
 @Composable
@@ -173,7 +156,7 @@ private fun PreviewBox(ui: UiCtx, image: LoadedImage?, ratio: Float, newW: Int =
             // المقياس: أكبر قياس (الأصلي أو الجديد) يملأ المربع، فيبين الفرق بالحجم فعلياً
             val fit = min(maxWidth.value / max(ow, nw), maxHeight.value / max(oh, nh))
             if (hasNew && (newW != image.origW || newH != image.origH)) {
-                // إطار منقّط خفيف يمثل الحجم الأصلي للمقارنة
+                // إطار خفيف يمثل الحجم الأصلي للمقارنة
                 Box(
                     modifier = Modifier
                         .size((ow * fit).coerceAtLeast(4f).dp, (oh * fit).coerceAtLeast(4f).dp)
@@ -232,25 +215,25 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     else if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
     ScreenColumn(revealBase) { c ->
-        Title(ui, "تحديد أبعاد الصورة", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
+        Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c)
-                .glassCard(ui)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            PreviewBox(ui, current, ratio, w, h)
-            if (current != null) {
-                Text(
-                    text = "الأصلية: ${current.origW} × ${current.origH}   |   الجديدة: ${if (w > 0) w else "-"} × ${if (h > 0) h else "-"}",
-                    color = ui.subText,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        Section(c, ui) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PreviewBox(ui, current, ratio, w, h)
+                if (current != null) {
+                    Text(
+                        text = "الأصلية: ${current.origW} × ${current.origH}   |   الجديدة: ${if (w > 0) w else "-"} × ${if (h > 0) h else "-"}",
+                        color = ui.subText,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 
@@ -263,53 +246,44 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c)
-                .glassCard(ui)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SectionLabel(ui, "الأبعاد (بالبكسل)")
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NumberField(
-                    ui = ui,
-                    value = wText,
-                    label = "العرض",
-                    onChange = { v ->
-                        val d = v.filter { it.isDigit() }.take(5)
-                        wText = d
-                        val img = image
-                        val num = d.toIntOrNull()
-                        if (lockRatio && img != null && num != null) {
-                            hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                NumberField(
-                    ui = ui,
-                    value = hText,
-                    label = "الطول",
-                    onChange = { v ->
-                        val d = v.filter { it.isDigit() }.take(5)
-                        hText = d
-                        val img = image
-                        val num = d.toIntOrNull()
-                        if (lockRatio && img != null && num != null) {
-                            wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("الحفاظ على النسبة", color = ui.text, fontSize = 15.sp)
+        Section(c, ui, footer = "الأبعاد بالبكسل. مع الحفاظ على النسبة يتغير القياس الثاني تلقائياً.") {
+            IosFieldRow(
+                ui = ui,
+                title = "العرض",
+                value = wText,
+                placeholder = "0",
+                icon = R.drawable.ic_row_width,
+                iconBg = IosColors.Indigo,
+                onChange = { v ->
+                    val d = v.filter { it.isDigit() }.take(5)
+                    wText = d
+                    val img = image
+                    val num = d.toIntOrNull()
+                    if (lockRatio && img != null && num != null) {
+                        hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
+                    }
+                }
+            )
+            IosDivider(ui)
+            IosFieldRow(
+                ui = ui,
+                title = "الطول",
+                value = hText,
+                placeholder = "0",
+                icon = R.drawable.ic_row_height,
+                iconBg = IosColors.Purple,
+                onChange = { v ->
+                    val d = v.filter { it.isDigit() }.take(5)
+                    hText = d
+                    val img = image
+                    val num = d.toIntOrNull()
+                    if (lockRatio && img != null && num != null) {
+                        wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
+                    }
+                }
+            )
+            IosDivider(ui)
+            IosRow(ui, "الحفاظ على النسبة", icon = R.drawable.ic_row_lock, iconBg = IosColors.Orange) {
                 LiquidToggle(
                     selected = { lockRatio },
                     onSelect = { lockRatio = it },
@@ -379,25 +353,25 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ratio = if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
     ScreenColumn(revealBase) { c ->
-        Title(ui, "تحديد حجم الصورة", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
+        Title(ui, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c)
-                .glassCard(ui)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            PreviewBox(ui, current, ratio)
-            if (current != null) {
-                Text(
-                    text = "الحجم الحالي: ${formatBytes(current.sizeBytes)}   |   ${current.origW} × ${current.origH}",
-                    color = ui.subText,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        Section(c, ui) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PreviewBox(ui, current, ratio)
+                if (current != null) {
+                    Text(
+                        text = "الحجم الحالي: ${formatBytes(current.sizeBytes)}   |   ${current.origW} × ${current.origH}",
+                        color = ui.subText,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 
@@ -410,27 +384,29 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c)
-                .glassCard(ui)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Section(
+            c, ui,
+            footer = "ملاحظة: صيغة PNG لا تدعم ضبط الجودة، لذلك يتم تصغير الأبعاد تلقائياً للوصول للحجم المطلوب."
         ) {
-            SectionLabel(ui, "الحجم المطلوب")
-            NumberField(
+            IosFieldRow(
                 ui = ui,
+                title = "الحجم المطلوب",
                 value = sizeText,
-                label = "الحجم",
-                onChange = { v -> sizeText = v.filter { it.isDigit() || it == '.' }.take(8) },
-                modifier = Modifier.fillMaxWidth()
+                placeholder = "0",
+                keyboardType = KeyboardType.Decimal,
+                icon = R.drawable.ic_tab_size,
+                iconBg = IosColors.Blue,
+                onChange = { v -> sizeText = v.filter { it.isDigit() || it == '.' }.take(8) }
             )
-            Segmented(ui, listOf("كيلوبايت (KB)", "ميجابايت (MB)"), unit, { unit = it })
-            Text(
-                text = "ملاحظة: صيغة PNG لا تدعم ضبط الجودة، لذلك يتم تصغير الأبعاد تلقائياً للوصول للحجم المطلوب.",
-                color = ui.subText,
-                fontSize = 12.sp
+            IosDivider(ui)
+            IosMenuRow(
+                ui = ui,
+                title = "الوحدة",
+                options = listOf("كيلوبايت (KB)", "ميجابايت (MB)"),
+                selected = unit,
+                onSelect = { unit = it },
+                icon = R.drawable.ic_tab_resize,
+                iconBg = IosColors.Green
             )
         }
 
@@ -483,29 +459,26 @@ private fun openLink(ctx: Context, url: String) {
 fun ContactScreen(ui: UiCtx, revealBase: Int) {
     val ctx = LocalContext.current
     ScreenColumn(revealBase) { c ->
-        Title(ui, "تواصل معي", "تابعني على حساباتي", Modifier.rise(c))
+        Title(ui, "تواصل", "تابعني على حساباتي", Modifier.rise(c))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c)
-                .glassCard(ui)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            GlassButton(
-                text = "تيليجرام  @xezn9",
+        Section(c, ui) {
+            IosValueRow(
                 ui = ui,
-                tint = Color(0xFF229ED9),
-                modifier = Modifier.fillMaxWidth()
-            ) { openLink(ctx, "https://t.me/xezn9") }
-
-            GlassButton(
-                text = "تيك توك  @xezn99",
+                title = "تيليجرام",
+                value = "@xezn9",
+                icon = R.drawable.ic_tab_contact,
+                iconBg = IosColors.Telegram,
+                onClick = { openLink(ctx, "https://t.me/xezn9") }
+            )
+            IosDivider(ui)
+            IosValueRow(
                 ui = ui,
-                tint = Color(0xFFFE2C55),
-                modifier = Modifier.fillMaxWidth()
-            ) { openLink(ctx, "https://www.tiktok.com/@xezn99") }
+                title = "تيك توك",
+                value = "@xezn99",
+                icon = R.drawable.ic_row_note,
+                iconBg = IosColors.TikTok,
+                onClick = { openLink(ctx, "https://www.tiktok.com/@xezn99") }
+            )
         }
     }
 }
@@ -513,21 +486,6 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
 /* ------------------------------------------------------------------ */
 /*  تبويب 4: الإعدادات                                                  */
 /* ------------------------------------------------------------------ */
-@Composable
-private fun SettingsCard(ui: UiCtx, c: Cascade, title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .rise(c)
-                .glassCard(ui)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        SectionLabel(ui, title)
-        content()
-    }
-}
-
 @Composable
 fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
@@ -549,82 +507,93 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     ScreenColumn(revealBase) { c ->
         Title(ui, "الإعدادات", "خصّص التطبيق كما تريد", Modifier.rise(c))
 
-        SettingsCard(ui, c, "صيغة الصورة") {
-            Segmented(
-                ui,
-                listOf("PNG", "JPG"),
-                if (settings.format == "PNG") 0 else 1,
-                { settings.updateFormat(if (it == 0) "PNG" else "JPG") }
+        Section(c, ui) {
+            IosMenuRow(
+                ui = ui,
+                title = "صيغة الصورة",
+                options = listOf("PNG", "JPG"),
+                selected = if (settings.format == "PNG") 0 else 1,
+                onSelect = { settings.updateFormat(if (it == 0) "PNG" else "JPG") },
+                icon = R.drawable.ic_row_photo,
+                iconBg = IosColors.Indigo
             )
-        }
-
-        SettingsCard(ui, c, "اسم الملف عند الحفظ") {
-            Segmented(
-                ui,
-                listOf("الاسم الأصلي", "اسم مخصص"),
-                if (settings.useCustomName) 1 else 0,
-                { settings.updateUseCustomName(it == 1) }
+            IosDivider(ui)
+            IosMenuRow(
+                ui = ui,
+                title = "اسم الملف",
+                options = listOf("الاسم الأصلي", "اسم مخصص"),
+                selected = if (settings.useCustomName) 1 else 0,
+                onSelect = { settings.updateUseCustomName(it == 1) },
+                icon = R.drawable.ic_row_text,
+                iconBg = IosColors.Purple
             )
             if (settings.useCustomName) {
-                OutlinedTextField(
+                IosDivider(ui)
+                IosFieldRow(
+                    ui = ui,
+                    title = "الاسم المخصص",
                     value = settings.customName,
-                    onValueChange = { settings.updateCustomName(it) },
-                    label = { Text("الاسم المخصص") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ui.accent,
-                        unfocusedBorderColor = ui.subText.copy(alpha = 0.5f),
-                        focusedLabelColor = ui.accent,
-                        unfocusedLabelColor = ui.subText,
-                        cursorColor = ui.accent,
-                        focusedTextColor = ui.text,
-                        unfocusedTextColor = ui.text
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = "اكتب الاسم",
+                    keyboardType = KeyboardType.Text,
+                    icon = R.drawable.ic_row_text,
+                    iconBg = IosColors.Purple,
+                    onChange = { settings.updateCustomName(it) }
                 )
             }
         }
 
-        SettingsCard(ui, c, "مكان الحفظ") {
-            Segmented(
-                ui,
-                listOf("مجلد التنزيلات", "مجلد مخصص"),
-                if (settings.useCustomFolder) 1 else 0,
-                { settings.updateUseCustomFolder(it == 1) }
+        val folderName = remember(settings.folderUri) {
+            if (settings.folderUri.isBlank()) null
+            else runCatching {
+                DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
+            }.getOrNull()
+        }
+        Section(
+            c, ui,
+            footer = if (settings.useCustomFolder) {
+                if (folderName != null) "المجلد الحالي: $folderName" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
+            } else null
+        ) {
+            IosMenuRow(
+                ui = ui,
+                title = "مكان الحفظ",
+                options = listOf("مجلد التنزيلات", "مجلد مخصص"),
+                selected = if (settings.useCustomFolder) 1 else 0,
+                onSelect = { settings.updateUseCustomFolder(it == 1) },
+                icon = R.drawable.ic_row_folder,
+                iconBg = IosColors.Blue
             )
             if (settings.useCustomFolder) {
-                val folderName = remember(settings.folderUri) {
-                    if (settings.folderUri.isBlank()) null
-                    else runCatching {
-                        DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
-                    }.getOrNull()
-                }
-                Text(
-                    text = if (folderName != null) "المجلد الحالي: $folderName" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)",
-                    color = ui.subText,
-                    fontSize = 13.sp
-                )
-                GlassButton(
-                    text = "اختيار المجلد",
+                IosDivider(ui)
+                IosValueRow(
                     ui = ui,
-                    modifier = Modifier.fillMaxWidth()
-                ) { folderPicker.launch(null) }
+                    title = "اختيار المجلد",
+                    value = folderName ?: "",
+                    icon = R.drawable.ic_row_folder,
+                    iconBg = IosColors.Cyan,
+                    onClick = { folderPicker.launch(null) }
+                )
             }
         }
 
-        SettingsCard(ui, c, "نمط التطبيق") {
-            Segmented(
-                ui,
-                listOf("داكن", "فاتح"),
-                if (settings.darkMode) 0 else 1,
-                { settings.updateDarkMode(it == 0) }
-            )
+        Section(c, ui) {
+            IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
+                LiquidToggle(
+                    selected = { settings.darkMode },
+                    onSelect = { settings.updateDarkMode(it) },
+                    backdrop = ui.backdrop,
+                    dark = ui.dark
+                )
+            }
         }
 
-        SettingsCard(ui, c, "أيقونة التطبيق") {
+        Section(c, ui) {
+            IosRow(ui, "أيقونة التطبيق", icon = R.drawable.ic_row_app, iconBg = IosColors.Pink)
+            IosDivider(ui)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconBackgrounds.forEachIndexed { i, bg ->
@@ -656,27 +625,36 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
-        SettingsCard(ui, c, "لون الأزرار") {
-            AccentColors.chunked(7).forEachIndexed { rowIndex, rowColors ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    rowColors.forEachIndexed { colIndex, c ->
-                        val index = rowIndex * 7 + colIndex
-                        val selected = settings.accentIndex == index
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(c)
-                                .border(
-                                    if (selected) 3.dp else 1.dp,
-                                    if (selected) ui.text else Color.White.copy(alpha = 0.3f),
-                                    CircleShape
-                                )
-                                .clickable { settings.updateAccent(index) }
-                        )
+        Section(c, ui) {
+            IosRow(ui, "لون الأزرار", icon = R.drawable.ic_row_palette, iconBg = IosColors.Orange)
+            IosDivider(ui)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AccentColors.chunked(7).forEachIndexed { rowIndex, rowColors ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        rowColors.forEachIndexed { colIndex, col ->
+                            val index = rowIndex * 7 + colIndex
+                            val selected = settings.accentIndex == index
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(col)
+                                    .border(
+                                        if (selected) 3.dp else 1.dp,
+                                        if (selected) ui.text else Color.White.copy(alpha = 0.3f),
+                                        CircleShape
+                                    )
+                                    .clickable { settings.updateAccent(index) }
+                            )
+                        }
                     }
                 }
             }
