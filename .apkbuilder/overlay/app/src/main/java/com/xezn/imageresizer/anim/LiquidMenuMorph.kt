@@ -722,20 +722,36 @@ private fun MorphOverlay(
                 val cx = (body[0] + body[2]) / 2f
                 val cy = (body[1] + body[3]) / 2f
                 val blurK = geo.w / CARD_W
+                val opening = state.phase == Phase.Opening
+                // Hyper Emerge (PushMorph): كل خيار يطلع لحاله بعد اللي قبله، من النص نفسه:
+                // صغير وضبابي ومزاح باتجاه النص، وينزلق لمكانه وهو يتحدد (680ms SETTLE، تأخير 38ms بين الخيارات)
+                val fx: ((Int) -> ItemFx)? = if (opening) { i ->
+                    val dur = (OPEN_T - EMERGE_START - EMERGE_STAGGER * (options.size - 1)).coerceAtMost(0.68f)
+                    val p = SETTLE.transform(seg(t, EMERGE_START + EMERGE_STAGGER * i, EMERGE_START + EMERGE_STAGGER * i + dur))
+                    val rowCy = cy - geo.h / 2f + with(density) { V_PAD.dp.toPx() + ROW_H.dp.toPx() * (i + 0.5f) }
+                    val maxDy = with(density) { 180.dp.toPx() }
+                    ItemFx(
+                        p,
+                        ((geo.a[0] + geo.a[2]) / 2f - cx) * 0.25f * (1f - p),
+                        (((geo.a[1] + geo.a[3]) / 2f - rowCy) * 0.45f).coerceIn(-maxDy, maxDy) * (1f - p),
+                    )
+                } else null
                 Box(
                     Modifier
                         .absoluteOffset { IntOffset((cx - geo.w / 2f).roundToInt(), (cy - geo.h / 2f).roundToInt()) }
                         .size(with(density) { geo.w.toDp() }, with(density) { geo.h.toDp() })
                         .graphicsLayer {
-                            scaleX = menu[2]
-                            scaleY = menu[2]
-                            alpha = menu[1]
-                            if (menu[0] > 0.3f && Build.VERSION.SDK_INT >= 31) {
-                                renderEffect = BlurEffect(menu[0] * blurK, menu[0] * blurK, TileMode.Decal)
+                            if (!opening) {   // الإغلاق: نفس بلور/شفافية الأصل للكتلة كلها
+                                scaleX = menu[2]
+                                scaleY = menu[2]
+                                alpha = menu[1]
+                                if (menu[0] > 0.3f && Build.VERSION.SDK_INT >= 31) {
+                                    renderEffect = BlurEffect(menu[0] * blurK, menu[0] * blurK, TileMode.Decal)
+                                }
                             }
                         }
                 ) {
-                    MenuItems(req, textColor, accent, noRipple, contentDir, onPick = {})
+                    MenuItems(req, textColor, accent, noRipple, contentDir, fx = fx, onPick = {})
                 }
             }
         }
@@ -779,6 +795,12 @@ private fun MorphOverlay(
     }
 }
 
+private const val EMERGE_START = 0.118f    // لحظة تشكّل القطرة (نفس توقيت ظهور المحتوى في الأصل)
+private const val EMERGE_STAGGER = 0.038f  // Hyper: 38ms بين كل خيار والتالي
+
+/** حالة خيار واحد وقت الظهور: التقدم 0..1 وإزاحته باتجاه النص. */
+private class ItemFx(val p: Float, val dx: Float, val dy: Float)
+
 private const val ROW_H = 52
 private const val V_PAD = 6
 private const val H_PAD = 18
@@ -790,6 +812,7 @@ private fun MenuItems(
     accent: Color,
     src: MutableInteractionSource,
     dir: LayoutDirection,
+    fx: ((Int) -> ItemFx)? = null,
     onPick: (Int) -> Unit,
 ) {
     val options = req.options()
@@ -801,6 +824,18 @@ private fun MenuItems(
                 Modifier
                     .fillMaxWidth()
                     .height(ROW_H.dp)
+                    .graphicsLayer {
+                        val f = fx?.invoke(i)
+                        if (f != null) {
+                            alpha = min(1f, f.p * 1.8f)
+                            translationX = f.dx
+                            translationY = f.dy
+                            val sc = 0.84f + 0.16f * f.p
+                            scaleX = sc
+                            scaleY = sc
+                            renderEffect = blurEffect(16.dp.toPx() * (1f - f.p))
+                        }
+                    }
                     .clickable(interactionSource = src, indication = null) { onPick(i) }
                     .padding(horizontal = H_PAD.dp),
                 contentAlignment = Alignment.CenterStart
