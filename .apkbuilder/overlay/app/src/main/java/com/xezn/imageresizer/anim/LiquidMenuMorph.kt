@@ -54,6 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -582,6 +583,9 @@ private fun MorphOverlay(
     textColor: Color,
 ) {
     val density = LocalDensity.current
+    // التطبيق RTL، لكن كل حسابات الـ overlay بإحداثيات مطلقة (left/top بالبكسل). في RTL الـ Box يبدأ من اليمين
+    // فيتزحزح كل شي، عشان كذا نرسم الـ overlay بـ LTR ونرجّع اتجاه التطبيق للنصوص بس.
+    val contentDir = LocalLayoutDirection.current
     val measurer = rememberTextMeasurer()
     val noRipple = remember { MutableInteractionSource() }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -590,6 +594,7 @@ private fun MorphOverlay(
     val menuColor = if (dark) Color(0xFF212126) else Color(0xFFF1F1F6)
     val rimColor = if (dark) Color.White else Color.Black
 
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(
         Modifier
             .fillMaxSize()
@@ -702,7 +707,7 @@ private fun MorphOverlay(
                         alpha = (fr.pillContent * fr.pillAlpha).coerceIn(0f, 1f)
                     },
                 contentAlignment = Alignment.Center
-            ) { req.anchorContent() }
+            ) { CompositionLocalProvider(LocalLayoutDirection provides contentDir) { req.anchorContent() } }
         }
 
         // 3) محتوى القائمة (الخيارات): يطلع من البلور داخل الجسم، مقصوص على شكله
@@ -730,7 +735,7 @@ private fun MorphOverlay(
                             }
                         }
                 ) {
-                    MenuItems(req, textColor, accent, noRipple, onPick = {})
+                    MenuItems(req, textColor, accent, noRipple, contentDir, onPick = {})
                 }
             }
         }
@@ -764,12 +769,13 @@ private fun MorphOverlay(
                         shape = BoxShape(0f, 0f, geo.w, geo.h, geo.finalRadius)
                     }
             ) {
-                MenuItems(req, textColor, accent, noRipple) { i ->
+                MenuItems(req, textColor, accent, noRipple, contentDir) { i ->
                     req.onSelect(i)
                     state.close()
                 }
             }
         }
+    }
     }
 }
 
@@ -783,10 +789,12 @@ private fun MenuItems(
     textColor: Color,
     accent: Color,
     src: MutableInteractionSource,
+    dir: LayoutDirection,
     onPick: (Int) -> Unit,
 ) {
     val options = req.options()
     val selected = req.selected()
+    CompositionLocalProvider(LocalLayoutDirection provides dir) {
     Column(Modifier.fillMaxSize().padding(vertical = V_PAD.dp)) {
         options.forEachIndexed { i, label ->
             Box(
@@ -806,5 +814,6 @@ private fun MenuItems(
                 )
             }
         }
+    }
     }
 }
