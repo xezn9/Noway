@@ -68,6 +68,7 @@ import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -535,6 +536,8 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
     var pendingDark by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(settings.darkMode) { pendingDark = null }
+    val themeScope = rememberCoroutineScope()
+    var themeJob by remember { mutableStateOf<Job?>(null) }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -672,11 +675,19 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     onSelect = { v ->
                         val window = ctx.findActivity()?.window
                         if (themeReveal != null && window != null) {
-                            pendingDark = v   // الزر يبقى على اختيار المستخدم طول مدة الالتقاط
-                            // تلاشي بنقاط من الأعلى للأسفل
-                            themeReveal.start(window) {
-                                settings.updateDarkMode(v)
-                                pendingDark = null
+                            pendingDark = v   // الزر يتبدّل فوراً حسب اختيار المستخدم
+                            // الأول الزر ينطفئ/يشتغل لين يستقر، وبعدها نلتقط الشاشة ونشغّل موجة النقاط
+                            themeJob?.cancel()
+                            themeJob = themeScope.launch {
+                                delay(480)
+                                if (v == settings.darkMode) {
+                                    pendingDark = null   // رجّع الزر لنفس القيمة قبل ما يبدأ الانيميشن: ما في شي يتبدّل
+                                } else {
+                                    themeReveal.start(window, v) {
+                                        settings.updateDarkMode(v)
+                                        pendingDark = null
+                                    }
+                                }
                             }
                         } else {
                             settings.updateDarkMode(v)

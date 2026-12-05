@@ -34,17 +34,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /*
- * انيميشن التبديل بين الداكن والفاتح (تلاشي بنقاط من الأعلى للأسفل):
+ * انيميشن التبديل بين الداكن والفاتح (موجة نقاط من الأعلى للأسفل):
  *  1) نلتقط صورة للشاشة الحالية بالضبط (PixelCopy، يلتقط حتى الزجاج والـ blur والشيدرز)
  *  2) نبدّل الثيم تحت الصورة
- *  3) خط يمشي من فوق لتحت، وعليه تنفتح ثقوب دائرية (نقاط) بشبكة متداخلة، تكبر لين تلتحم،
- *     فالصورة القديمة تتلاشى نقاط نقاط ويظهر الثيم الجديد من تحتها
+ *  3) موجة تنزل من فوق لتحت، وكل صف نقاط يمر بثلاث مراحل: النقاط تكبر وتغطي الصورة القديمة بلون الوضع الجديد
+ *     (أسود للداكن، أبيض مائل للرمادي للفاتح) لين تلتحم، تثبت لحظة، وبعدين تصغر وتختفي فيظهر الثيم الجديد تحتها
  *
- * الاستعمال: LocalThemeReveal.current?.start(window) { settings.updateDarkMode(v) }
+ * الاستعمال: LocalThemeReveal.current?.start(window, toDark = v) { settings.updateDarkMode(v) }
  */
 class ThemeRevealState {
     internal var snapshot by mutableStateOf<ImageBitmap?>(null)
@@ -52,13 +55,18 @@ class ThemeRevealState {
 
     private var capturing = false
 
+    /** لون النقاط = لون خلفية الوضع الجديد (يتحدد في start) */
+    internal var coverColor by mutableStateOf(Color.Black)
+        private set
+
     val running: Boolean get() = snapshot != null || capturing
 
     /**
      * يبدّل الثيم بالانيميشن. apply هو اللي يغيّر الثيم فعلياً، ويُستدعى مرة وحدة دايماً
      * (حتى لو فشل الالتقاط، يبدّل بدون انيميشن).
      */
-    fun start(window: Window, apply: () -> Unit) {
+    fun start(window: Window, toDark: Boolean, apply: () -> Unit) {
+        coverColor = if (toDark) Color(0xFF000000) else Color(0xFFF4F4F7)
         if (running) {
             apply()
             return
@@ -112,13 +120,31 @@ internal fun Context.findActivity(): Activity? {
     return null
 }
 
+/** 0 → 1 بسلاسة (smoothstep) */
+private fun smooth01(k: Float): Float {
+    val t = k.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * حجم النقطة (من 0 إلى 1) حسب مرحلة الصف u (0 = وصلته الموجة، 1 = خلصت منه):
+ * تكبر في أول 40%، تثبت كاملة (ملتحمة) بين 40% و60%، وتصغر في آخر 40%.
+ */
+private fun dotSize(u: Float): Float = when {
+    u <= 0f || u >= 1f -> 0f
+    u < 0.4f -> smooth01(u / 0.4f)
+    u <= 0.6f -> 1f
+    else -> smooth01((1f - u) / 0.4f)
+}
+
 /** تُرسم فوق كل شي (حتى الشريط السفلي) طول مدة الانيميشن فقط */
 @Composable
 fun ThemeRevealOverlay(state: ThemeRevealState) {
     val snap = state.snapshot ?: return
+    val cover = state.coverColor
     val progress = remember(snap) { Animatable(0f) }
     LaunchedEffect(snap) {
-        progress.animateTo(1f, tween(1100, easing = CubicBezierEasing(0.45f, 0f, 0.25f, 1f)))
+        progress.animateTo(1f, tween(1500, easing = CubicBezierEasing(0.35f, 0f, 0.3f, 1f)))
         state.finish()
     }
 
@@ -138,39 +164,44 @@ fun ThemeRevealOverlay(state: ThemeRevealState) {
 
         val w = size.width
         val h = size.height
-        val s = 15.dp.toPx()          // المسافة بين مراكز النقاط
+        val s = 11.dp.toPx()          // المسافة بين مراكز النقاط (أصغر من قبل)
         val rowStep = s * 0.866f      // صفوف متداخلة (شبكة سداسية) عشان التحام النقاط يغطي كل شي
-        val fullR = s * 0.62f         // نصف قطر يكفي إن النقاط تلتحم وتمسح الصورة تماماً
-        val band = h * 0.45f          // عرض منطقة الانتقال: النقاط تكبر تدريجياً على هالمسافة
+        val fullD = 2f * s * 0.62f    // قطر يكفي إن النقاط تلتحم وتغطي كل شي
+        val band = h * 0.40f          // ارتفاع الموجة: صفوف تكبر ثم تصغر على هالمسافة
         val front = progress.value * (h + band)   // الخط اللي ينزل من فوق لتحت
         val rows = (h / rowStep).toInt() + 2
 
-        // درجة كل صف: 0 = ما بدأ، 1 = اكتمل. تقل كل ما نزلنا، فالصفوف العليا تكتمل أول
-        fun rowT(i: Int): Float = ((front - i * rowStep) / band).coerceIn(0f, 1f)
+        // مرحلة الصف: 0 = ما وصلته الموجة، 1 = عدّت عليه. الصفوف العليا تبدأ وتخلص أول
+        fun rowU(i: Int): Float = (front - i * rowStep) / band
 
-        var firstPartial = rows
-        for (i in 0 until rows) {
-            if (rowT(i) < 1f) {
-                firstPartial = i
-                break
-            }
-        }
-        // الصفوف المكتملة تنمسح بمستطيل واحد (أسرع من آلاف النقاط)
-        val clearRows = max(0, firstPartial - 2)
-        if (clearRows > 0) {
+        // 1) الصورة القديمة تنمسح من الأعلى للصف اللي وصل لنص مرحلته (النقاط حينها ملتحمة وتغطي المسح)
+        val clearTo = floor((front - 0.5f * band) / rowStep).toInt()
+        if (clearTo >= 0) {
             drawRect(
                 color = Color.Black,
                 topLeft = Offset.Zero,
-                size = Size(w, clearRows * rowStep),
+                size = Size(w, (clearTo.coerceAtMost(rows) * rowStep + s * 0.6f).coerceAtMost(h)),
                 blendMode = BlendMode.Clear
             )
         }
-        // باقي الصفوف: نقاط بحجم يكبر حسب درجة الصف
-        for (i in clearRows until rows) {
-            val t = rowT(i)
-            if (t <= 0f) break
-            val smooth = t * t * (3f - 2f * t)
-            val d = 2f * fullR * smooth
+
+        // 2) الصفوف اللي نقاطها بأقصى حجم (ملتحمة) = مستطيل واحد بلون الوضع الجديد (أسرع من آلاف النقاط)
+        val plateauA = max(0, ceil((front - 0.6f * band) / rowStep).toInt())
+        val plateauB = min(rows, floor((front - 0.4f * band) / rowStep).toInt())
+        if (plateauB >= plateauA) {
+            drawRect(
+                color = cover,
+                topLeft = Offset(0f, plateauA * rowStep),
+                size = Size(w, (plateauB - plateauA) * rowStep)
+            )
+        }
+
+        // 3) باقي الصفوف: نقاط بلون الوضع الجديد، تكبر قبل الالتحام وتصغر بعده
+        val lo = max(0, floor((front - band) / rowStep).toInt())
+        val hi = min(rows, ceil(front / rowStep).toInt())
+        for (i in lo..hi) {
+            if (i in plateauA..plateauB) continue
+            val d = fullD * dotSize(rowU(i))
             if (d < 0.5f) continue
             val y = i * rowStep
             var x = (if (i % 2 == 1) s / 2f else 0f) - s
@@ -182,10 +213,9 @@ fun ThemeRevealOverlay(state: ThemeRevealState) {
             drawPoints(
                 points = pts,
                 pointMode = PointMode.Points,
-                color = Color.Black,
+                color = cover,
                 strokeWidth = d,
-                cap = StrokeCap.Round,
-                blendMode = BlendMode.Clear
+                cap = StrokeCap.Round
             )
         }
     }
