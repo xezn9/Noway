@@ -48,7 +48,12 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 /**
  * Liquid-glass switch.
@@ -61,7 +66,12 @@ fun LiquidToggle(
     onSelect: (Boolean) -> Unit,
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
-    dark: Boolean = isSystemInDarkTheme()
+    dark: Boolean = isSystemInDarkTheme(),
+    /**
+     * يُستدعى بعد ما الزر يكمل حركته بالكامل (الإبهام وصل للطرف الثاني ورجع لحجمه الطبيعي)،
+     * مو لحظة الضغط. مناسب لتشغيل انيميشن يبدأ بعد انتهاء حركة الزر.
+     */
+    onSettled: ((Boolean) -> Unit)? = null
 ) {
     val isLightTheme = !dark
     val accentColor =
@@ -73,6 +83,9 @@ fun LiquidToggle(
 
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnSettled by rememberUpdatedState(onSettled)
+    // مهمة انتظار انتهاء الحركة؛ أي لمسة جديدة تلغيها (آخر حركة هي اللي تُحسب)
+    val settleJob = remember { arrayOfNulls<Job>(1) }
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -115,6 +128,8 @@ fun LiquidToggle(
             .pointerInput(isLtr, dragWidth) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    settleJob[0]?.cancel()
+                    settleJob[0] = null
                     dampedDragAnimation.press()
 
                     val startSelected = currentSelected()
@@ -152,6 +167,21 @@ fun LiquidToggle(
                     fraction = if (target) 1f else 0f
                     if (target != startSelected) currentOnSelect(target)
                     dampedDragAnimation.release()
+
+                    if (target != startSelected && currentOnSettled != null) {
+                        val goal = if (target) 1f else 0f
+                        settleJob[0] = animationScope.launch {
+                            // ننتظر: الإبهام وصل للطرف + حجم الضغط (الزجاج) رجع لوضعه الطبيعي.
+                            // المهلة احتياط عشان ما نعلق لو صار شي غير متوقع.
+                            withTimeoutOrNull(2000) {
+                                snapshotFlow {
+                                    abs(dampedDragAnimation.value - goal) < 0.005f &&
+                                        dampedDragAnimation.pressProgress < 0.02f
+                                }.first { it }
+                            }
+                            currentOnSettled?.invoke(target)
+                        }
+                    }
                 }
             },
         contentAlignment = Alignment.CenterStart

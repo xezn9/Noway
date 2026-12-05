@@ -536,8 +536,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
     var pendingDark by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(settings.darkMode) { pendingDark = null }
-    val themeScope = rememberCoroutineScope()
-    var themeJob by remember { mutableStateOf<Job?>(null) }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -675,21 +673,23 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     onSelect = { v ->
                         val window = ctx.findActivity()?.window
                         if (themeReveal != null && window != null) {
-                            pendingDark = v   // الزر يتبدّل فوراً حسب اختيار المستخدم
-                            // نلتقط الشاشة ونشغّل موجة النقاط فوراً بعد الضغط على الزر (بدون انتظار)
-                            themeJob?.cancel()
-                            themeJob = themeScope.launch {
-                                if (v == settings.darkMode) {
-                                    pendingDark = null   // رجّع الزر لنفس القيمة قبل ما يبدأ الانيميشن: ما في شي يتبدّل
-                                } else {
-                                    themeReveal.start(window, v) {
-                                        settings.updateDarkMode(v)
-                                        pendingDark = null
-                                    }
-                                }
-                            }
+                            pendingDark = v   // الزر يتحرك فوراً حسب اختيار المستخدم، والثيم ينتظر لين تخلص حركته
                         } else {
                             settings.updateDarkMode(v)
+                        }
+                    },
+                    // الحركة خلصت (الإبهام استقر): هسه نلتقط الشاشة ونشغّل موجة النقاط مباشرة
+                    onSettled = { v ->
+                        val window = ctx.findActivity()?.window
+                        if (themeReveal != null && window != null) {
+                            if (v == settings.darkMode) {
+                                pendingDark = null   // رجع لنفس القيمة: ما في شي يتبدّل
+                            } else {
+                                themeReveal.start(window, v) {
+                                    settings.updateDarkMode(v)
+                                    pendingDark = null
+                                }
+                            }
                         }
                     },
                     backdrop = ui.backdrop,
