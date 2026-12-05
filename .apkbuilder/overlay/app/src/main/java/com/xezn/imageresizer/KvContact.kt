@@ -135,7 +135,7 @@ import kotlin.math.sqrt
  * الحسابين: تيليجرام @xezn9 وتيك توك @xezn99 (الأزرار بالهيرو وروابط القسم الثاني وزرّي آخر المشهد).
  *
  * الملفات المطلوبة (موجودة بالمشروع):
- *  - assets/kv/f001..f097.webp  (إطارات الفيديو 1280x720)
+ *  - assets/kv/f001..f238.webp  (إطارات الفيديو 1280x720، 60 إطار بالثانية)
  *  - assets/kv/landdots.txt     (نقاط اليابسة للكرة)
  *  - res/drawable-nodpi/kv_port.webp, kv_poster.webp
  *  - res/font/kv_anton.ttf, kv_archivo.ttf, kv_mono.ttf
@@ -217,9 +217,9 @@ private val EaseUp = CubicBezierEasing(.2f, .7f, .2f, 1f)
 private val EaseWipe = CubicBezierEasing(.7f, 0f, .2f, 1f)
 private val Ease3 = Easing { x -> 1f - (1f - x).pow(3) }
 
-private const val FRAMES = 97
-private const val FPS = 24f
-private const val VIDEO_DUR = 4.041667f
+private const val FRAMES = 238
+private const val FPS = 60f
+private const val VIDEO_DUR = 3.9666667f
 private const val A_SCROLL = 2.4f      // طول مشهد الفيديو بعدد الشاشات
 private const val R2D = (PI / 180.0).toFloat()
 
@@ -375,7 +375,7 @@ fun KvContact(revealBase: Int, onOpen: (String) -> Unit) {
                         clock.t += dt
                         val y = env.scroll.value.toFloat()
                         val q = clamp01((y - env.trackTop) / (A_SCROLL * env.vhPx))
-                        val target = q * (VIDEO_DUR - 1f / 48f)
+                        val target = q * (VIDEO_DUR - 1f / 120f)
                         val k = 1f - (1f - .2f).pow(dt * 60f)
                         cur += (target - cur) * k
                         val idx = (cur * FPS + .5f).toInt().coerceIn(0, FRAMES - 1)
@@ -1017,7 +1017,7 @@ private fun KvNumRow(env: Env, st: KvCopy.Stat, nSize: Float) {
 
 /* ---------------- مشهد الخدمات (الشاحنة + شريط البطاقات) ---------------- */
 private class FrameCache(private val ctx: Context) {
-    private val cache = LruCache<Int, Bitmap>(34)
+    private val cache = LruCache<Int, Bitmap>(40)
     val version = mutableIntStateOf(0)
 
     fun nearest(i: Int): Bitmap? {
@@ -1032,11 +1032,11 @@ private class FrameCache(private val ctx: Context) {
     suspend fun fill(center: Int, dir: Int) = withContext(Dispatchers.IO) {
         val order = ArrayList<Int>()
         order.add(center)
-        for (k in 1..10) {
+        for (k in 1..24) {
             val a = center + dir * k
             val b = center - dir * k
             if (a in 0 until FRAMES) order.add(a)
-            if (k <= 4 && b in 0 until FRAMES) order.add(b)
+            if (k <= 8 && b in 0 until FRAMES) order.add(b)
         }
         for (i in order) {
             ensureActive()
