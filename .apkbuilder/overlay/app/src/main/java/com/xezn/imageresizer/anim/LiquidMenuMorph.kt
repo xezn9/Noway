@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -787,7 +788,21 @@ private fun MorphOverlay(
                         alpha = (fr.pillContent * fr.pillAlpha).coerceIn(0f, 1f)
                     },
                 contentAlignment = Alignment.Center
-            ) { CompositionLocalProvider(LocalLayoutDirection provides contentDir) { req.anchorContent() } }
+            ) {
+                // النص يلصق بنفس الطرف اللي يلصق فيه نص الصف الحقيقي (الطرف الأخير من الصف: يسار في RTL)، مو بالوسط.
+                // قبل كان بالوسط: لما يتغير الاختيار يتغير عرض النص (الاسم الأصلي / اسم مخصص) فيجلس النص بمكان غير مكان
+                // النص الحقيقي، وعند تسليم الحركة للصف الحقيقي يقفز النص مرة يمين ومرة يسار. unbounded = عشان النص
+                // الأعرض ما ينقص ولا ينكسر سطرين داخل مربع بعرض النص القديم. الـ 10.dp = نفس هامش الـ pill في geo.a.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .wrapContentWidth(
+                            if (contentDir == LayoutDirection.Rtl) Alignment.Start else Alignment.End,
+                            unbounded = true
+                        )
+                        .padding(horizontal = 10.dp)
+                ) { CompositionLocalProvider(LocalLayoutDirection provides contentDir) { req.anchorContent() } }
+            }
         }
 
         // 3) محتوى القائمة (الخيارات): يطلع من البلور داخل الجسم، مقصوص على شكله

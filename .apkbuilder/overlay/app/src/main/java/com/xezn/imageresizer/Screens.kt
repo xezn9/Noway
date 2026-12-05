@@ -561,7 +561,9 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 selected = if (settings.useCustomName) 1 else 0,
                 onSelect = { settings.updateUseCustomName(it == 1) },
                 icon = R.drawable.ic_row_text,
-                iconBg = IosColors.Purple
+                iconBg = IosColors.Purple,
+                pillMorph = true,
+                pillAccentIndex = 1
             )
             if (settings.useCustomName) {
                 // يظهر بانيميشن FadeIn من HyperSpring (حاد تدريجياً)

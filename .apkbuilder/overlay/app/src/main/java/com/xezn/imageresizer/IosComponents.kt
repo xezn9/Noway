@@ -23,7 +23,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
@@ -181,6 +183,10 @@ fun IosValueRow(
 /**
  * صف قائمة منسدلة: القيمة الحالية + سهمين. الضغط يشغّل انيميشن LiquidMenuMorph:
  * النص نفسه يتحرك ويتحول لقطرة ثم لقائمة، وعند الإغلاق ترجع القائمة وتذوب داخل النص.
+ *
+ * [pillMorph] = true: بعد ما تسكّر القائمة وتكون القيمة تغيّرت، زر القيمة يشغّل انيميشن AttachMicPill (نفس أرقامه بالضبط:
+ * عرض بنابض يتجاوز الهدف، نبضة ×1.19، لون التطبيق، والنص القديم يختفي بتغبيش والجديد يطلع من التغبيش) من النص القديم للجديد.
+ * [pillAccentIndex] = الخيار اللي ياخذ لون التطبيق (1 = "اسم مخصص").
  */
 @Composable
 fun IosMenuRow(
@@ -190,7 +196,9 @@ fun IosMenuRow(
     selected: Int,
     onSelect: (Int) -> Unit,
     icon: Int? = null,
-    iconBg: Color = Color.Gray
+    iconBg: Color = Color.Gray,
+    pillMorph: Boolean = false,
+    pillAccentIndex: Int = 1
 ) {
     val menu = LocalLiquidMenu.current
     val key = remember { Any() }
@@ -200,20 +208,30 @@ fun IosMenuRow(
     val curOnSelect by rememberUpdatedState(onSelect)
     var bounds by remember { mutableStateOf<Rect?>(null) }
 
-    // نفس مظهر النص بالضبط: يُستخدم في الصف وفي الـ overlay
-    val anchorContent: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(curOptions.getOrElse(curSelected) { "" }, color = ui.subText, fontSize = 17.sp)
-            IosChevron(ui, upDown = true)
+    val hidden = menu != null && menu.activeKey == key
+
+    // pillMorph: النص المعروض يبقى القديم (في الـ overlay وبعد التسليم) لين يبدأ انيميشن الزر، وبعدها يصير الجديد.
+    // morphFrom = القيمة القديمة وقت الانيميشن (null = ما في انيميشن).
+    var shownIdx by remember { mutableIntStateOf(selected) }
+    var morphFrom by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(hidden, selected, pillMorph) {
+        if (pillMorph && !hidden && morphFrom == null && selected != shownIdx) {
+            morphFrom = shownIdx
+            shownIdx = selected
         }
     }
-    val hidden = menu != null && menu.activeKey == key
+
+    // نفس مظهر النص بالضبط: يُستخدم في الصف وفي الـ overlay
+    val anchorContent: @Composable () -> Unit = {
+        val idx = if (pillMorph) shownIdx else curSelected
+        MenuValueLabel(ui, curOptions.getOrElse(idx) { "" })
+    }
 
     IosRow(
         ui, title, icon = icon, iconBg = iconBg,
         onClick = {
             val b = bounds
-            if (menu != null && b != null) {
+            if (menu != null && b != null && morphFrom == null) {
                 menu.open(
                     LiquidMenuRequest(
                         key = key,
@@ -231,7 +249,19 @@ fun IosMenuRow(
             Modifier
                 .onGloballyPositioned { bounds = it.boundsInRoot() }
                 .graphicsLayer { alpha = if (hidden) 0f else 1f }
-        ) { anchorContent() }
+        ) {
+            if (pillMorph) {
+                val from = morphFrom
+                PillMorphLabel(
+                    ui = ui,
+                    oldText = from?.let { curOptions.getOrElse(it) { "" } },
+                    newText = curOptions.getOrElse(shownIdx) { "" },
+                    fromAccent = from == pillAccentIndex,
+                    toAccent = shownIdx == pillAccentIndex,
+                    onDone = { morphFrom = null }
+                )
+            } else anchorContent()
+        }
     }
 }
 
