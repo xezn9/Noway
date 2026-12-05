@@ -676,10 +676,9 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                         val window = ctx.findActivity()?.window
                         if (themeReveal != null && window != null) {
                             pendingDark = v   // الزر يتبدّل فوراً حسب اختيار المستخدم
-                            // الأول الزر ينطفئ/يشتغل لين يستقر، وبعدها نلتقط الشاشة ونشغّل موجة النقاط
+                            // نلتقط الشاشة ونشغّل موجة النقاط فوراً بعد الضغط على الزر (بدون انتظار)
                             themeJob?.cancel()
                             themeJob = themeScope.launch {
-                                delay(480)
                                 if (v == settings.darkMode) {
                                     pendingDark = null   // رجّع الزر لنفس القيمة قبل ما يبدأ الانيميشن: ما في شي يتبدّل
                                 } else {
