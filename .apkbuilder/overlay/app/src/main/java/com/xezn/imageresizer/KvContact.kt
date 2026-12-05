@@ -59,6 +59,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -935,10 +936,11 @@ private fun KvStats(env: Env, onOpen: (String) -> Unit) {
                 .widthIn(max = 620.dp)
                 .aspectRatio(440f / 236f)
                 .then(phSeen.modifier)
+                .clip(RoundedCornerShape(20.dp))
                 .drawWithContent {
                     clipRect(top = size.height * (1f - phClip.value)) { this@drawWithContent.drawContent() }
                 }
-                .background(Color(0xFF1D3B44))
+                .background(Color.Black)
         ) {
             Image(
                 painterResource(R.drawable.kv_port), contentDescription = null, contentScale = ContentScale.Crop,
