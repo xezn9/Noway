@@ -1,0 +1,1310 @@
+package com.xezn.imageresizer
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.core.content.res.ResourcesCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/*
+ * واجهة "تواصل" بتصميم KV Freight (index.html) محوّلة لـ Compose، نسخة الموبايل (portrait):
+ *  1) هيرو أبيض: كرة أرضية منقطة تدور + عنوان يدخل بتأثير glitch + زرّين (تيليجرام وتيك توك)
+ *  2) قسم الأرقام: صورة تنكشف من تحت + نص + أرقام تعدّ
+ *  3) مشهد الخدمات: الشاحنة ترفع الحاوية مع السحب (إطارات WebP جاهزة بدل فيديو، فما في أي لاق)، وبعدها شريط البطاقات يمر أفقياً
+ *
+ * كل النصوص اللي تظهر بالصفحة مجمّعة في الكائن KvCopy تحت، عدّلها من هناك.
+ * الحسابين: تيليجرام @xezn9 وتيك توك @xezn99 (الأزرار بالهيرو وروابط القسم الثاني وزرّي آخر المشهد).
+ *
+ * الملفات المطلوبة (موجودة بالمشروع):
+ *  - assets/kv/f001..f097.webp  (إطارات الفيديو 1280x720)
+ *  - assets/kv/landdots.txt     (نقاط اليابسة للكرة)
+ *  - res/drawable-nodpi/kv_port.webp, kv_poster.webp
+ *  - res/font/kv_anton.ttf, kv_archivo.ttf, kv_mono.ttf
+ */
+
+object KvCopy {
+    const val TELEGRAM_URL = "https://t.me/xezn9"
+    const val TIKTOK_URL = "https://www.tiktok.com/@xezn99"
+    const val TELEGRAM_HANDLE = "@xezn9"
+    const val TIKTOK_HANDLE = "@xezn99"
+
+    const val NAV_ABOUT = "About"
+    const val NAV_SERVICES = "Services"
+    const val OVER = "One network"
+    val HEADLINE = listOf("Every leg", "of the", "route")
+    const val LEDE = "Air, ocean, road and customs brokerage, run as one network under one accountable team."
+    const val BTN_TELEGRAM = "Telegram"
+    const val BTN_TIKTOK = "TikTok"
+
+    val BIG = listOf("We move", "freight.", "We own", "the outcome.")
+    const val INTRO_1 = "With every service under one roof, your supply chain moves the way your business demands."
+    const val INTRO_2 = "From ocean to air, road to rail, we bring together global reach, local expertise and technology-driven solutions to keep your cargo moving."
+
+    // الأرقام: (القيمة، نوع التنسيق k/p/i، النص الثابت لو ما في عدّ، العنوان)
+    class Stat(val to: Float?, val fmt: Char, val fixed: String, val caption: String)
+    val STATS = listOf(
+        Stat(2500f, 'k', "", "Shipments per month"),
+        Stat(98.2f, 'p', "", "On-time delivery rate"),
+        Stat(8f, 'i', "", "Years in operation"),
+        Stat(60f, 'i', "", "Countries on our network"),
+        Stat(null, 'i', "24/7", "Live shipment tracking")
+    )
+
+    val SERVICES_TITLE = listOf("Everything your", "freight needs.", "Under one group.")
+    val SERVICES_P1 = "From air to sea, from customs clearance to the last mile, we bring decades of practice to every freight discipline."
+    val SERVICES_P2 = "One integrated network means one partner, one point of contact and full visibility from origin to destination."
+    const val GIANT = "Our services"
+
+    class Card(val paths: List<String>, val l1: String, val l2: String, val body: String)
+    val CARDS = listOf(
+        Card(listOf("M4 21l12-3 6-12c1-2 4-2 4 0l-2 11 9-2c2 0 2 3 0 4l-9 3-1 10-3 1-3-9-12 1z"), "Air", "freight",
+            "Express, priority and deferred options across global lanes, booked and tracked end to end."),
+        Card(listOf("M6 24h26l-3 6H9z", "M10 24v-7h18v7M15 17v-5h8v5M19 12V7", "M3 34c3 0 3-1.5 6-1.5s3 1.5 6 1.5 3-1.5 6-1.5 3 1.5 6 1.5 3-1.5 6-1.5"), "Ocean", "freight",
+            "FCL and LCL sailings on every major trade lane, with carrier choice based on cost and transit time."),
+        Card(listOf("M9 4h14l7 7v23H9z", "M23 4v7h7M14 22l4 4 7-8"), "Customs", "brokerage",
+            "Licensed in-house brokers for classification, duties and inspections, so goods clear first time."),
+        Card(listOf("M4 15 19 6l15 9v19H4z", "M10 34V20h18v14M10 25h18M10 30h18"), "Warehousing", "and 3PL",
+            "Bonded and general storage, pick and pack, and distribution that plugs straight into transport."),
+        Card(listOf("M19 3v9M15 12h8M19 12v4a3 3 0 1 1-3 3", "M12 24l7-5 7 5M8 24h22v10H8z"), "Project", "cargo",
+            "Oversized and heavy-lift moves, engineered, permitted and escorted from factory to foundation.")
+    )
+}
+
+/* ---------------- ألوان وخطوط ---------------- */
+private val INK = Color(0xFF111111)
+private val COB = Color(0xFF2F63FF)
+private val LEDE_C = Color(0xFF5D6270)
+private val GREY = Color(0xFF6B6F78)
+private val HAIR = Color(0xFFD9DBE0)
+private val DARK = Color(0xFF111111)
+
+private val ANTON = FontFamily(Font(R.font.kv_anton))
+private val ARCHIVO = FontFamily(
+    Font(R.font.kv_archivo, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.kv_archivo, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.kv_archivo, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+)
+private val MONO = FontFamily(
+    Font(R.font.kv_mono, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.kv_mono, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500)))
+)
+
+private fun rgba(r: Int, g: Int, b: Int, a: Float) = Color(r / 255f, g / 255f, b / 255f, a)
+private fun clamp01(v: Float) = if (v < 0f) 0f else if (v > 1f) 1f else v
+private fun mixf(a: Float, b: Float, k: Float) = a + (b - a) * k
+private fun eqd(x: Float) = if (x < .5f) 2f * x * x else 1f - (-2f * x + 2f).pow(2) / 2f
+
+private val EaseUp = CubicBezierEasing(.2f, .7f, .2f, 1f)
+private val EaseWipe = CubicBezierEasing(.7f, 0f, .2f, 1f)
+private val Ease3 = Easing { x -> 1f - (1f - x).pow(3) }
+
+private const val FRAMES = 97
+private const val FPS = 24f
+private const val VIDEO_DUR = 4.041667f
+private const val A_SCROLL = 2.4f      // طول مشهد الفيديو بعدد الشاشات
+private const val R2D = (PI / 180.0).toFloat()
+
+/* ---------------- حالة مشتركة ---------------- */
+@Stable
+private class Env(val scroll: ScrollState, val d: Float, val vwDp: Float, val vhDp: Float) {
+    val vwPx = vwDp * d
+    val vhPx = vhDp * d
+    var rootTop by mutableFloatStateOf(0f)
+    var wrapH by mutableFloatStateOf(vhPx * 1.65f)   // ارتفاع غلاف الهيرو
+    var trackTop by mutableFloatStateOf(1e9f)
+    var trackH by mutableFloatStateOf(0f)
+}
+
+private fun Env.heroE(): Float = (wrapH - scroll.value) / vhPx - .47f
+
+@Stable
+private class KvClock {
+    var t by mutableFloatStateOf(0f)          // ثواني (للكرة)
+    var frame by mutableIntStateOf(0)         // رقم إطار الفيديو الحالي
+    var settled by mutableStateOf(false)
+    var speed by mutableIntStateOf(0)
+}
+
+/* ---------------- تحريك بالوقت ---------------- */
+@Composable
+private fun rememberTimed(delayMs: Long, durMs: Int, easing: Easing = LinearEasing, go: Boolean = true): State<Float> {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(go) {
+        if (go) {
+            delay(delayMs)
+            a.animateTo(1f, tween(durMs, easing = easing))
+        }
+    }
+    return a.asState()
+}
+
+private fun Modifier.fadeUp(p: State<Float>, dy: Float): Modifier = graphicsLayer {
+    val v = p.value
+    alpha = v
+    translationY = (1f - v) * dy * density
+}
+
+/* الـ glitch: نفس الـ keyframes حق السكربت (steps(14)) */
+private val GL_OFF = floatArrayOf(0f, .3f, .55f, .78f, 1f)
+private fun kf(p: Float, v: FloatArray): Float {
+    for (i in 0 until 4) {
+        if (p <= GL_OFF[i + 1]) {
+            val k = (p - GL_OFF[i]) / (GL_OFF[i + 1] - GL_OFF[i])
+            return v[i] + (v[i + 1] - v[i]) * k
+        }
+    }
+    return v[4]
+}
+private val GL_OP = floatArrayOf(0f, 1f, .8f, 1f, 1f)
+private val GL_CLIP = floatArrayOf(1f, .38f, 0f, 0f, 0f)
+private val GL_TX = floatArrayOf(-.05f, .035f, -.018f, .008f, 0f)
+private val GL_SH = floatArrayOf(-.12f, .09f, -.045f, .015f, 0f)
+private val GL_SA = floatArrayOf(.8f, .65f, .55f, .35f, 0f)
+
+@Composable
+private fun spx(v: Float): TextUnit = with(LocalDensity.current) { v.dp.toSp() }
+
+@Composable
+private fun GlitchText(text: String, style: TextStyle, p: State<Float>, modifier: Modifier = Modifier) {
+    val pq by remember(p) { derivedStateOf { floor(clamp01(p.value) * 14f) / 14f } }
+    val fsPx = with(LocalDensity.current) { style.fontSize.toPx() }
+    val q = pq
+    val shadow = if (q >= 1f) null else Shadow(
+        color = COB.copy(alpha = kf(q, GL_SA)),
+        offset = Offset(kf(q, GL_SH) * fsPx, 0f),
+        blurRadius = 0f
+    )
+    BasicText(
+        text,
+        style = style.copy(shadow = shadow),
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .graphicsLayer {
+                alpha = kf(q, GL_OP)
+                translationX = kf(q, GL_TX) * fsPx
+            }
+            .drawWithContent {
+                val hide = kf(q, GL_CLIP)
+                clipRect(right = size.width * (1f - hide)) { this@drawWithContent.drawContent() }
+            }
+    )
+}
+
+/* ---------------- مراقب الظهور (IntersectionObserver) ---------------- */
+private class Seen(val modifier: Modifier, val seen: State<Boolean>)
+
+@Composable
+private fun rememberSeen(env: Env, frac: Float = .85f): Seen {
+    val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val tick = remember { mutableIntStateOf(0) }
+    val seen = remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            env.scroll.value
+            tick.intValue
+            val c = holder[0]
+            if (c != null && c.isAttached) c.positionInRoot().y - env.rootTop else Float.MAX_VALUE
+        }.first { it < env.vhPx * frac }
+        seen.value = true
+    }
+    val mod = remember {
+        Modifier.onGloballyPositioned {
+            holder[0] = it
+            tick.intValue++
+        }
+    }
+    return Seen(mod, seen)
+}
+
+/* ---------------- الشاشة ---------------- */
+@Composable
+fun KvContact(revealBase: Int, onOpen: (String) -> Unit) {
+    val density = LocalDensity.current
+    val ctx = LocalContext.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .background(Color.White)
+        ) {
+            val d = density.density
+            val vwDp = maxWidth.value
+            val vhDp = maxHeight.value
+            val scroll = rememberScrollState()
+            val env = remember(vwDp, vhDp, d, scroll) { Env(scroll, d, vwDp, vhDp) }
+            val clock = remember { KvClock() }
+            val frames = remember { FrameCache(ctx.applicationContext) }
+            val scope = rememberCoroutineScope()
+            val statusTopDp = WindowInsets.statusBars.getTop(density) / d
+            val navBottomDp = WindowInsets.navigationBars.getBottom(density) / d
+
+            // ارتفاع غلاف الهيرو: max(1.65 vh، ارتفاع الهيرو + .12 vh)
+            var heroPx by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(heroPx, env) { env.wrapH = max(1.65f * env.vhPx, heroPx + .12f * env.vhPx) }
+
+            // ساعة الإطارات: الوقت للكرة، تنعيم الفيديو، السرعة
+            LaunchedEffect(env) {
+                var last = 0L
+                var cur = 0f
+                var lastY = env.scroll.value.toFloat()
+                var speed = 0f
+                while (true) {
+                    withFrameNanos { now ->
+                        val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceIn(0.001f, .05f)
+                        last = now
+                        clock.t += dt
+                        val y = env.scroll.value.toFloat()
+                        val q = clamp01((y - env.trackTop) / (A_SCROLL * env.vhPx))
+                        val target = q * (VIDEO_DUR - 1f / 48f)
+                        val k = 1f - (1f - .2f).pow(dt * 60f)
+                        cur += (target - cur) * k
+                        val idx = (cur * FPS + .5f).toInt().coerceIn(0, FRAMES - 1)
+                        if (idx != clock.frame) clock.frame = idx
+                        val st = q >= .94f
+                        if (st != clock.settled) clock.settled = st
+                        val inst = kotlin.math.abs(y - lastY) / env.d / dt / 32f
+                        speed += (inst - speed) * .1f
+                        lastY = y
+                        val sv = min(99, speed.roundToInt())
+                        if (sv != clock.speed) clock.speed = sv
+                    }
+                }
+            }
+            // تحميل الإطارات حول الإطار الحالي
+            LaunchedEffect(frames) {
+                var lastIdx = 0
+                snapshotFlow { clock.frame }.collectLatest { idx ->
+                    val dir = if (idx >= lastIdx) 1 else -1
+                    lastIdx = idx
+                    frames.fill(idx, dir)
+                }
+            }
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { env.rootTop = it.positionInRoot().y }
+            ) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                    Box(Modifier.fillMaxWidth().height(with(density) { env.wrapH.toDp() })) {
+                        KvHero(
+                            env = env, clock = clock, revealBase = revealBase, statusTopDp = statusTopDp,
+                            onHeight = { heroPx = it.toFloat() },
+                            onAbout = { scope.launch { scroll.animateScrollTo(env.wrapH.roundToInt(), tween(900, easing = EaseWipe)) } },
+                            onServices = { scope.launch { scroll.animateScrollTo(env.trackTop.roundToInt(), tween(1200, easing = EaseWipe)) } },
+                            onOpen = onOpen
+                        )
+                    }
+                    KvStats(env = env, onOpen = onOpen)
+                    KvTrack(
+                        env = env, clock = clock, frames = frames, statusTopDp = statusTopDp,
+                        navBottomDp = navBottomDp, onOpen = onOpen
+                    )
+                }
+                // الأفق الأزرق الأبيض اللي ينزل مع الاسكرول (فوق الهيرو بس)
+                KvGlow(env)
+            }
+        }
+    }
+}
+
+/* ---------------- الهيرو ---------------- */
+@Composable
+private fun KvHero(
+    env: Env, clock: KvClock, revealBase: Int, statusTopDp: Float,
+    onHeight: (Int) -> Unit, onAbout: () -> Unit, onServices: () -> Unit, onOpen: (String) -> Unit
+) {
+    val base = revealBase.toLong()
+    val vwDp = env.vwDp
+    val vhDp = env.vhDp
+    val logoP = rememberTimed(base, 700, EaseUp)
+    val nav0 = rememberTimed(base + 70, 700, EaseUp)
+    val nav1 = rememberTimed(base + 140, 700, EaseUp)
+    val overP = rememberTimed(base + 150, 700, EaseUp)
+    val l0 = rememberTimed(base + 260, 900)
+    val l1 = rememberTimed(base + 390, 900)
+    val l2 = rememberTimed(base + 520, 900)
+    val ledeP = rememberTimed(base + 900, 800, EaseUp)
+    val btnsP = rememberTimed(base + 1040, 800, EaseUp)
+    val lines = listOf(l0, l1, l2)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = vhDp.dp)
+            .onSizeChanged { onHeight(it.height) }
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, end = 22.dp, top = (22f + statusTopDp).dp)
+            ) {
+                KvLogo(
+                    Modifier
+                        .width(58.dp)
+                        .graphicsLayer {
+                            val nk = clamp01((.85f - env.heroE()) / .4f)
+                            alpha = logoP.value * (1f - nk)
+                            translationY = (1f - logoP.value) * 8f * density
+                        }
+                )
+                // العنوان والنص والأزرار
+                val copyTop = (vhDp * .09f).coerceIn(44f, 96f)
+                Column(
+                    Modifier
+                        .padding(top = copyTop.dp)
+                        .graphicsLayer {
+                            val k = clamp01((.95f - env.heroE()) / .42f)
+                            alpha = 1f - k
+                            translationY = -5f * k * env.vhPx / 100f
+                        }
+                ) {
+                    BasicText(
+                        KvCopy.OVER.uppercase(),
+                        style = TextStyle(
+                            fontFamily = ARCHIVO, fontWeight = FontWeight.Bold, fontSize = spx(14f),
+                            lineHeight = spx(14f), letterSpacing = (-.005f).em, color = COB
+                        ),
+                        modifier = Modifier.fadeUp(overP, 10f)
+                    )
+                    val hs = min(.23f * vwDp, 150f)
+                    val hStyle = TextStyle(
+                        fontFamily = ANTON, fontSize = spx(hs), lineHeight = spx(hs * .953f),
+                        letterSpacing = (-.004f).em, color = INK
+                    )
+                    Column(Modifier.padding(top = 12.dp)) {
+                        KvCopy.HEADLINE.forEachIndexed { i, line ->
+                            Box(
+                                Modifier
+                                    .graphicsLayer {
+                                        val k = clamp01((.95f - env.heroE()) / .42f)
+                                        if (k > 0f && k < 1f) {
+                                            val j = (((floor(k * 16f).toInt() * 9301 + 49297) % 233280) / 233280f) - .5f
+                                            translationX = j * .09f * (if (i % 2 == 1) -1f else 1f) * hs * density
+                                        }
+                                    }
+                                    .drawWithContent {
+                                        val k = clamp01((.95f - env.heroE()) / .42f)
+                                        if (k <= 0f) drawContent()
+                                        else clipRect(right = size.width * (1f - k * k)) { this@drawWithContent.drawContent() }
+                                    }
+                            ) {
+                                GlitchText(line.uppercase(), hStyle, lines[i])
+                            }
+                        }
+                    }
+                    BasicText(
+                        KvCopy.LEDE,
+                        style = TextStyle(
+                            fontFamily = ARCHIVO, fontSize = spx(15f), lineHeight = spx(15f * 1.45f), color = LEDE_C
+                        ),
+                        modifier = Modifier
+                            .padding(top = 20.dp)
+                            .widthIn(max = 420.dp)
+                            .fadeUp(ledeP, 14f)
+                    )
+                    Row(
+                        Modifier
+                            .padding(top = 20.dp)
+                            .fadeUp(btnsP, 14f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        KvPill(KvCopy.BTN_TELEGRAM, true) { onOpen(KvCopy.TELEGRAM_URL) }
+                        KvPill(KvCopy.BTN_TIKTOK, false) { onOpen(KvCopy.TIKTOK_URL) }
+                    }
+                }
+            }
+            // القائمة اليمين فوق: About / Services
+            Column(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 22.dp, top = (20f + statusTopDp).dp)
+                    .graphicsLayer {
+                        val nk = clamp01((.85f - env.heroE()) / .4f)
+                        alpha = 1f - nk
+                    },
+                horizontalAlignment = Alignment.End
+            ) {
+                val navStyle = TextStyle(
+                    fontFamily = MONO, fontSize = spx(12f), lineHeight = spx(12f),
+                    letterSpacing = .09f.em, color = INK
+                )
+                BasicText(
+                    KvCopy.NAV_ABOUT.uppercase(), style = navStyle,
+                    modifier = Modifier.fadeUp(nav0, 8f).clickable { onAbout() }.padding(vertical = 4.dp)
+                )
+                BasicText(
+                    KvCopy.NAV_SERVICES.uppercase(), style = navStyle,
+                    modifier = Modifier.fadeUp(nav1, 8f).clickable { onServices() }.padding(vertical = 4.dp)
+                )
+            }
+        }
+        // الكرة الأرضية (ارتفاعها 98vw ويتلاشى طرفها السفلي)
+        KvGlobe(env, clock, base)
+    }
+}
+
+@Composable
+private fun KvPill(text: String, filled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(40.dp)
+            .clip40(filled)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BasicText(
+            text.uppercase(),
+            style = TextStyle(
+                fontFamily = MONO, fontSize = spx(11f), lineHeight = spx(11f), letterSpacing = .09f.em,
+                color = if (filled) Color.White else COB
+            )
+        )
+    }
+}
+
+private fun Modifier.clip40(filled: Boolean): Modifier {
+    val shape = RoundedCornerShape(50)
+    return this
+        .then(if (filled) Modifier.background(COB, shape) else Modifier)
+        .border(1.3.dp, COB, shape)
+        .androidxClip(shape)
+}
+
+private fun Modifier.androidxClip(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    this.then(Modifier.graphicsLayer { clip = true; this.shape = shape })
+
+@Composable
+private fun KvLogo(modifier: Modifier) {
+    val paths = remember {
+        listOf(
+            "M0 0h9.4v31H0z",
+            "M9.4 14.6 20.4 0H31.2L19.4 15.2 31.6 31H20.6L12.2 19.6 9.4 23z",
+            "M32.4 0h10.6l6.9 21.4L56.8 0h10.6L55.2 31H44.6z"
+        ).map { PathParser().parsePathString(it).toPath() }
+    }
+    Canvas(modifier.aspectRatio(71f / 31f)) {
+        val s = size.width / 71f
+        withTransform({ scale(s, s, Offset.Zero) }) {
+            for (p in paths) drawPath(p, INK)
+        }
+    }
+}
+
+/* ---------------- الكرة الأرضية ---------------- */
+private class GlobeData(
+    val xs: FloatArray, val ys: FloatArray, val zs: FloatArray,
+    val arcs: Array<FloatArray>, val cities: Array<FloatArray>
+)
+
+private fun vec(lonDeg: Float, latDeg: Float): FloatArray {
+    val lon = lonDeg * R2D
+    val lat = latDeg * R2D
+    return floatArrayOf(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
+}
+
+private fun arcPts(a: FloatArray, b: FloatArray): FloatArray {
+    val dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).coerceIn(-1f, 1f)
+    val w = acos(dot)
+    val sw = sin(w)
+    val out = FloatArray(57 * 3)
+    for (k in 0 until 57) {
+        val t = k / 56f
+        val f1 = sin((1f - t) * w) / sw
+        val f2 = sin(t * w) / sw
+        val l = 1f + (0.07f + 0.42f * w / PI.toFloat()) * sin(PI.toFloat() * t)
+        out[k * 3] = (a[0] * f1 + b[0] * f2) * l
+        out[k * 3 + 1] = (a[1] * f1 + b[1] * f2) * l
+        out[k * 3 + 2] = (a[2] * f1 + b[2] * f2) * l
+    }
+    return out
+}
+
+private fun buildGlobe(ctx: Context): GlobeData {
+    val txt = ctx.assets.open("kv/landdots.txt").bufferedReader().use { it.readText() }
+    val parts = txt.split(',')
+    val n = parts.size / 2
+    val xs = FloatArray(n)
+    val ys = FloatArray(n)
+    val zs = FloatArray(n)
+    for (i in 0 until n) {
+        val v = vec(parts[2 * i].trim().toFloat() / 10f, parts[2 * i + 1].trim().toFloat() / 10f)
+        xs[i] = v[0]; ys[i] = v[1]; zs[i] = v[2]
+    }
+    val cities = arrayOf(vec(4.48f, 51.92f), vec(3.39f, 6.45f), vec(-46.33f, -23.96f))
+    val arcs = arrayOf(arcPts(cities[0], cities[2]), arcPts(cities[0], cities[1]), arcPts(cities[1], cities[2]))
+    return GlobeData(xs, ys, zs, arcs, cities)
+}
+
+private val CITY_NAMES = arrayOf("ROTTERDAM", "LAGOS", "SANTOS")
+private val TILT = 9f * R2D
+private val cT = cos(TILT)
+private val sT = sin(TILT)
+
+@Composable
+private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
+    val ctx = LocalContext.current
+    val globe = remember { buildGlobe(ctx.applicationContext) }
+    val monoTf = remember { ResourcesCompat.getFont(ctx, R.font.kv_mono) ?: Typeface.MONOSPACE }
+    val buckets = remember { Array(5) { FloatArray(globe.xs.size * 2) } }
+    val counts = remember { IntArray(5) }
+    val dotPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+    }
+    val textPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = monoTf
+            letterSpacing = .05f
+        }
+    }
+    val tmp = remember { FloatArray(3) }
+    val vwDp = env.vwDp
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height((.98f * vwDp).dp)
+            .graphicsLayer {
+                alpha = .45f + .55f * clamp01(env.heroE() / .7f)
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(0f to Color.Black, .72f to Color.Black, 1f to Color.Transparent),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (env.heroE() < -.1f) return@Canvas
+            val d = env.d
+            val t = max(0f, clock.t - baseMs / 1000f)
+            val up = 1.25f * vwDp / 800f           // = uv (px للـ css)
+            val ox = vwDp - 1440f * up
+            val oy = 16f - 130f * up
+            val cx = (ox + 1166f * up) * d
+            val cy = (oy + 530f * up) * d
+            val R = 400f * up * d
+            val uvPx = up * d
+            val ga = 1f - (1f - clamp01(t / 1.1f)).pow(3)
+
+            // هالة خارجية
+            drawRect(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to rgba(47, 99, 255, .55f), .6f to rgba(47, 99, 255, .55f),
+                        .648f to rgba(90, 128, 255, .32f), .76f to rgba(169, 188, 255, .16f),
+                        1f to rgba(238, 242, 255, 0f)
+                    ),
+                    center = Offset(cx - .05f * R, cy + .08f * R), radius = 1.5f * R
+                ),
+                alpha = ga
+            )
+            // جسم الكرة
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to Color.White, .55f to Color(0xFFF6F8FF), .85f to Color(0xFFE8EEFF), 1f to Color(0xFFD5DFFF)
+                    ),
+                    center = Offset(cx + .2f * R, cy - .28f * R), radius = 1.2f * R
+                ),
+                radius = R, center = Offset(cx, cy), alpha = ga
+            )
+            val circle = Path().apply { addOval(Rect(Offset(cx, cy), R)) }
+            clipPath(circle) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to rgba(47, 99, 255, 0f), .8f to rgba(47, 99, 255, 0f),
+                            .95f to rgba(47, 99, 255, .10f), 1f to rgba(47, 99, 255, .42f)
+                        ),
+                        center = Offset(cx, cy), radius = R
+                    ),
+                    topLeft = Offset(cx - R, cy - R), size = Size(2 * R, 2 * R), alpha = ga
+                )
+                drawRect(
+                    brush = Brush.linearGradient(
+                        listOf(rgba(47, 99, 255, .30f), rgba(47, 99, 255, 0f)),
+                        start = Offset(cx - .8f * R, cy + .8f * R), end = Offset(cx + .2f * R, cy - .2f * R)
+                    ),
+                    topLeft = Offset(cx - R, cy - R), size = Size(2 * R, 2 * R), alpha = ga
+                )
+
+                // نقاط اليابسة
+                val L = (-10f - t * 2.4f) * R2D
+                val ph = -L
+                val cP = cos(ph)
+                val sP = sin(ph)
+                java.util.Arrays.fill(counts, 0)
+                val xs = globe.xs; val ys = globe.ys; val zs = globe.zs
+                for (i in xs.indices) {
+                    val x = xs[i]; val y = ys[i]; val z = zs[i]
+                    val x1 = x * cP + z * sP
+                    val z1 = z * cP - x * sP
+                    val yy = y * cT - z1 * sT
+                    val zz = y * sT + z1 * cT
+                    if (zz <= .02f) continue
+                    val b = min(4, floor(zz * 5.5f).toInt())
+                    val arr = buckets[b]
+                    val c = counts[b]
+                    arr[c] = cx + R * x1
+                    arr[c + 1] = cy - R * yy
+                    counts[b] = c + 2
+                }
+                val base = max(.9f * d, 1.75f * uvPx)
+                val nc = drawContext.canvas.nativeCanvas
+                for (b in 0 until 5) {
+                    if (counts[b] == 0) continue
+                    val zmid = min(1f, (b + .5f) / 5.5f)
+                    dotPaint.strokeWidth = 2f * base * (.5f + .5f * sqrt(zmid))
+                    dotPaint.color = android.graphics.Color.argb(
+                        (255f * ga * (.22f + b * .19f)).roundToInt().coerceIn(0, 255), 17, 17, 17
+                    )
+                    nc.drawPoints(buckets[b], 0, counts[b], dotPaint)
+                }
+            }
+
+            // الحافة
+            drawCircle(
+                color = rgba(47, 99, 255, .38f), radius = R, center = Offset(cx, cy),
+                style = Stroke(max(1f * d, 1.4f * uvPx)), alpha = ga
+            )
+            drawArc(
+                color = Color.White.copy(alpha = .9f), startAngle = -2.4f / R2D, sweepAngle = 2.1f / R2D,
+                useCenter = false, topLeft = Offset(cx - (R - .8f * d), cy - (R - .8f * d)),
+                size = Size(2 * (R - .8f * d), 2 * (R - .8f * d)),
+                style = Stroke(max(1f * d, 1.4f * uvPx)), alpha = ga
+            )
+
+            // المسارات بين المدن
+            val L2 = (-10f - t * 2.4f) * R2D
+            val ph2 = -L2
+            val cP2 = cos(ph2)
+            val sP2 = sin(ph2)
+            fun rot(x: Float, y: Float, z: Float, o: FloatArray) {
+                val x1 = x * cP2 + z * sP2
+                val z1 = z * cP2 - x * sP2
+                o[0] = x1
+                o[1] = y * cT - z1 * sT
+                o[2] = y * sT + z1 * cT
+            }
+            val q = FloatArray(3)
+            for (a in 0 until 3) {
+                val pr = clamp01((t - 1f - a * .18f) / 1.1f)
+                if (pr <= 0f) continue
+                val pts = globe.arcs[a]
+                val last = floor(pr * 56f).toInt()
+                var prevX = 0f
+                var prevY = 0f
+                var hasPrev = false
+                for (k in 0..last) {
+                    rot(pts[k * 3], pts[k * 3 + 1], pts[k * 3 + 2], q)
+                    val vis = q[2] > 0f || q[0] * q[0] + q[1] * q[1] > 1f
+                    if (vis && hasPrev) {
+                        drawLine(
+                            COB, Offset(cx + R * prevX, cy - R * prevY), Offset(cx + R * q[0], cy - R * q[1]),
+                            strokeWidth = max(1f * d, 1.15f * uvPx), alpha = ga * .8f
+                        )
+                    }
+                    hasPrev = vis
+                    prevX = q[0]; prevY = q[1]
+                }
+            }
+
+            // دبابيس المدن
+            val lab = if (vwDp < 768f) max(9.5f, 12.5f * up) * d else 12.5f * uvPx
+            val pinR = max(3f * d, 4.6f * uvPx)
+            textPaint.textSize = lab
+            for (c in 0 until 3) {
+                val v = globe.cities[c]
+                rot(v[0], v[1], v[2], tmp)
+                val al = clamp01(tmp[2] * 5f) * clamp01((t - .8f - c * .16f) / .6f)
+                if (al <= 0f) continue
+                val px = cx + R * tmp[0]
+                val py = cy - R * tmp[1]
+                drawCircle(COB, pinR, Offset(px, py), alpha = ga * al)
+                drawCircle(Color.White, pinR, Offset(px, py), alpha = ga * al, style = Stroke(1.5f * d))
+                textPaint.color = android.graphics.Color.argb((255f * ga * al).roundToInt().coerceIn(0, 255), 17, 17, 17)
+                drawContext.canvas.nativeCanvas.drawText(CITY_NAMES[c], px, py - (pinR + .55f * lab), textPaint)
+            }
+        }
+    }
+}
+
+/* ---------------- الأفق الأزرق (hz) ---------------- */
+@Composable
+private fun KvGlow(env: Env) {
+    Canvas(Modifier.fillMaxSize()) {
+        val vh = size.height
+        val vw = size.width
+        val y = env.scroll.value.toFloat()
+        val e = (env.wrapH - y) / vh - .47f
+        val op = 1f - eqd(clamp01((-.12f - e) / .4f))
+        if (op < .002f || e > 1.04f) return@Canvas
+        val dd = if (e > .12f) e else -.03f + .15f * exp((e - .12f) / .15f)
+        val rx = max(.75f * vw, .9f * vh)
+        val ry = .72f * vh
+        val cyy = dd * vh - ry
+        val stops = arrayOf(
+            0f to Color(1f, 1f, 1f, 0f),
+            .985f to rgba(238, 242, 255, 0f),
+            1f to rgba(214, 224, 255, .6f),
+            1.06f to Color(0xFF9FB2FF),
+            1.14f to Color(0xFF5A80FF),
+            1.236f to Color(0xFF2F63FF),
+            1.32f to Color(0xFF5A80FF),
+            1.42f to Color(0xFFA9BCFF),
+            1.53f to Color(0xFFDFE6FF),
+            1.65f to Color.White
+        ).map { (it.first / 1.65f) to it.second }.toTypedArray()
+        // الأفق يغطي بس غلاف الهيرو (قسم الأرقام يبقى فوقه)
+        clipRect(top = 0f, bottom = max(0f, env.wrapH - y)) {
+            withTransform({
+                translate(vw / 2f, cyy)
+                scale(1f, ry / rx, Offset.Zero)
+            }) {
+                val big = 12f * (vw + vh)
+                drawRect(
+                    brush = Brush.radialGradient(colorStops = stops, center = Offset.Zero, radius = 1.65f * rx),
+                    topLeft = Offset(-big, -big), size = Size(2 * big, 2 * big), alpha = op
+                )
+            }
+        }
+    }
+}
+
+/* ---------------- قسم الأرقام ---------------- */
+private fun fmtNum(fmt: Char, v: Float): String = when (fmt) {
+    'p' -> String.format(Locale.US, "%.1f%%", v)
+    'k' -> v.roundToInt().toString().reversed().chunked(3).joinToString("\u2009").reversed() + "+"
+    else -> "${v.roundToInt()}+"
+}
+
+@Composable
+private fun KvStats(env: Env, onOpen: (String) -> Unit) {
+    val vwDp = env.vwDp
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 22.dp, top = 56.dp, bottom = 72.dp)
+    ) {
+        // الصورة: تنكشف من تحت، وتتصغر من 1.12 إلى 1
+        val phSeen = rememberSeen(env)
+        val phClip = rememberTimed(0, 1100, EaseWipe, phSeen.seen.value)
+        val phScale = rememberTimed(0, 1600, EaseUp, phSeen.seen.value)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 620.dp)
+                .aspectRatio(440f / 236f)
+                .then(phSeen.modifier)
+                .drawWithContent {
+                    clipRect(top = size.height * (1f - phClip.value)) { this@drawWithContent.drawContent() }
+                }
+                .background(Color(0xFF1D3B44))
+        ) {
+            Image(
+                painterResource(R.drawable.kv_port), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = mixf(1.12f, 1f, phScale.value)
+                        scaleX = s; scaleY = s
+                    }
+            )
+        }
+        // الفقرة والروابط
+        val introP = rememberTimed(250, 900, EaseUp, phSeen.seen.value)
+        val pStyle = TextStyle(fontFamily = ARCHIVO, fontSize = spx(15f), lineHeight = spx(15f * 1.36f), color = GREY)
+        Column(
+            Modifier
+                .padding(top = 28.dp)
+                .widthIn(max = 520.dp)
+                .fadeUp(introP, 14f)
+        ) {
+            BasicText(KvCopy.INTRO_1, style = pStyle)
+            BasicText(KvCopy.INTRO_2, style = pStyle, modifier = Modifier.padding(top = 14.dp))
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                val lStyle = pStyle.copy(color = INK, textDecoration = TextDecoration.Underline)
+                BasicText(
+                    "Telegram ${KvCopy.TELEGRAM_HANDLE}", style = lStyle,
+                    modifier = Modifier.clickable { onOpen(KvCopy.TELEGRAM_URL) }
+                )
+                BasicText(
+                    "TikTok ${KvCopy.TIKTOK_HANDLE}", style = lStyle,
+                    modifier = Modifier.clickable { onOpen(KvCopy.TIKTOK_URL) }
+                )
+            }
+        }
+        // العنوان الكبير
+        val bigSeen = rememberSeen(env)
+        val bigSize = min(.155f * vwDp, 120f)
+        val bigStyle = TextStyle(
+            fontFamily = ANTON, fontSize = spx(bigSize), lineHeight = spx(bigSize),
+            letterSpacing = .02f.em, color = INK
+        )
+        Column(Modifier.padding(top = 48.dp).then(bigSeen.modifier)) {
+            KvCopy.BIG.forEachIndexed { i, line ->
+                val p = rememberTimed(i * 130L, 900, LinearEasing, bigSeen.seen.value)
+                GlitchText(line.uppercase(), bigStyle, p)
+            }
+        }
+        // الأرقام
+        Column(Modifier.padding(top = 44.dp)) {
+            KvCopy.STATS.forEach { st -> KvNumRow(env, st, min(.19f * vwDp, 100f)) }
+        }
+    }
+}
+
+@Composable
+private fun KvNumRow(env: Env, st: KvCopy.Stat, nSize: Float) {
+    val sn = rememberSeen(env)
+    val go = sn.seen.value
+    val li = rememberTimed(0, 700, EaseUp, go)
+    val hl = rememberTimed(60, 900, EaseWipe, go)
+    val gl = rememberTimed(60, 900, LinearEasing, go)
+    val cnt = rememberTimed(60, 1600, Ease3, go)
+    val txt = if (st.to != null) fmtNum(st.fmt, st.to * cnt.value) else st.fixed
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(sn.modifier)
+            .fadeUp(li, 12f)
+            .drawBehind {
+                drawRect(HAIR, topLeft = Offset.Zero, size = Size(size.width * hl.value, 1.dp.toPx()))
+            }
+            .padding(vertical = 18.dp)
+    ) {
+        GlitchText(
+            txt,
+            TextStyle(fontFamily = ANTON, fontSize = spx(nSize), lineHeight = spx(nSize), color = COB),
+            gl
+        )
+        BasicText(
+            st.caption,
+            style = TextStyle(fontFamily = ARCHIVO, fontSize = spx(14f), lineHeight = spx(14f * 1.3f), color = GREY),
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
+/* ---------------- مشهد الخدمات (الشاحنة + شريط البطاقات) ---------------- */
+private class FrameCache(private val ctx: Context) {
+    private val cache = LruCache<Int, Bitmap>(34)
+    val version = mutableIntStateOf(0)
+
+    fun nearest(i: Int): Bitmap? {
+        cache.get(i)?.let { return it }
+        for (k in 1 until FRAMES) {
+            cache.get(i - k)?.let { return it }
+            cache.get(i + k)?.let { return it }
+        }
+        return null
+    }
+
+    suspend fun fill(center: Int, dir: Int) = withContext(Dispatchers.IO) {
+        val order = ArrayList<Int>()
+        order.add(center)
+        for (k in 1..10) {
+            val a = center + dir * k
+            val b = center - dir * k
+            if (a in 0 until FRAMES) order.add(a)
+            if (k <= 4 && b in 0 until FRAMES) order.add(b)
+        }
+        for (i in order) {
+            ensureActive()
+            if (cache.get(i) == null) {
+                decode(i)?.let {
+                    cache.put(i, it)
+                    version.intValue++
+                }
+            }
+        }
+    }
+
+    private fun decode(i: Int): Bitmap? = try {
+        ctx.assets.open("kv/f%03d.webp".format(i + 1)).use { s ->
+            val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+            BitmapFactory.decodeStream(s, null, o)
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+/** ألوان نص البطاقة: أبيض يتحول لأزرق ثم يختفي، حسب موقع البطاقة على الشاشة (--s بالسكربت) */
+private fun sweepStops(s: Float): Array<Pair<Float, Color>> {
+    val p1 = s - .34f
+    val p2 = s - .06f
+    val p3 = s + .26f
+    val clear = COB.copy(alpha = 0f)
+    fun at(x: Float): Color = when {
+        x <= p1 -> Color.White
+        x <= p2 -> androidx.compose.ui.graphics.lerp(Color.White, COB, (x - p1) / (p2 - p1))
+        x <= p3 -> androidx.compose.ui.graphics.lerp(COB, clear, (x - p2) / (p3 - p2))
+        else -> clear
+    }
+    val xs = ArrayList<Float>()
+    xs.add(0f)
+    for (p in floatArrayOf(p1, p2, p3)) if (p > 0f && p < 1f) xs.add(p)
+    xs.add(1f)
+    xs.sort()
+    return Array(xs.size) { xs[it] to at(xs[it]) }
+}
+
+private fun Modifier.sweepText(s: () -> Float): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.horizontalGradient(colorStops = sweepStops(s()), startX = 0f, endX = size.width),
+            blendMode = BlendMode.SrcIn
+        )
+    }
+
+@Composable
+private fun KvTrack(
+    env: Env, clock: KvClock, frames: FrameCache, statusTopDp: Float, navBottomDp: Float, onOpen: (String) -> Unit
+) {
+    val density = LocalDensity.current
+    val vwDp = env.vwDp
+    val vhDp = env.vhDp
+    val u = min(vwDp / 430f, 1.4f)
+    val d = env.d
+    var stripW by remember { mutableFloatStateOf(0f) }     // px
+    var leadW by remember { mutableFloatStateOf(0f) }      // px
+    val stripTotal = stripW + 22f * d
+    val B = if (stripW > 0f) (stripTotal + .45f * env.vwPx) / env.vwPx * 1.1f else 2f
+    val trackH = (1f + A_SCROLL + B) * env.vhPx
+    env.trackH = trackH
+
+    val ctx = LocalContext.current
+    val antonTf = remember { ResourcesCompat.getFont(ctx, R.font.kv_anton) ?: Typeface.DEFAULT_BOLD }
+    val giantPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = antonTf
+            color = android.graphics.Color.rgb(0xE9, 0xE9, 0xE9)
+            blendMode = android.graphics.BlendMode.DARKEN
+        }
+    }
+    val framePaint = remember { android.graphics.Paint().apply { isFilterBitmap = true } }
+    val poster = ImageBitmap.imageResource(R.drawable.kv_poster)
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(with(density) { trackH.toDp() })
+            .onGloballyPositioned { env.trackTop = it.positionInParent().y }
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(vhDp.dp)
+                .graphicsLayer {
+                    translationY = (env.scroll.value - env.trackTop).coerceIn(0f, max(0f, trackH - env.vhPx))
+                }
+                .clipToBounds()
+        ) {
+            // الفيديو (إطارات) + الخلفية + "OUR SERVICES" الكبير
+            Canvas(Modifier.fillMaxSize()) {
+                val vw = size.width
+                val sh = size.height
+                val w = 1.55f * vw
+                val h = w * 9f / 16f
+                val l = vw / 2f - .4f * w
+                val t = .36f * sh - .448f * h
+                val line = t + .9f * h
+                drawRect(Color.White, topLeft = Offset.Zero, size = Size(vw, min(line, sh)))
+                if (line < sh) drawRect(DARK, topLeft = Offset(0f, line), size = Size(vw, sh - line))
+
+                frames.version.intValue
+                val bmp = frames.nearest(clock.frame)
+                if (bmp != null) {
+                    drawIntoCanvas { it.nativeCanvas.drawBitmap(bmp, null, RectF(l, t, l + w, t + h), framePaint) }
+                } else {
+                    drawImage(
+                        poster, srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                        srcSize = androidx.compose.ui.unit.IntSize(poster.width, poster.height),
+                        dstOffset = androidx.compose.ui.unit.IntOffset(l.roundToInt(), t.roundToInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(w.roundToInt(), h.roundToInt())
+                    )
+                }
+
+                // OUR SERVICES الرمادي الكبير، يمر مع الشريط (mix-blend: darken)
+                val y = env.scroll.value.toFloat()
+                val r = clamp01((y - env.trackTop - A_SCROLL * env.vhPx) / (B * env.vhPx))
+                val fs = 330f * u * d
+                giantPaint.textSize = fs
+                val gw = giantPaint.measureText(KvCopy.GIANT.uppercase())
+                val tx = vw - r * (gw + vw)
+                val edge = .36f * sh
+                val top = edge - 264f * u * d
+                val fm = giantPaint.fontMetrics
+                val base = top + (.8f * fs - (fm.descent - fm.ascent)) / 2f - fm.ascent
+                drawIntoCanvas { it.nativeCanvas.drawText(KvCopy.GIANT.uppercase(), tx, base, giantPaint) }
+            }
+
+            // KM/H
+            val kmhA by animateFloatAsState(if (clock.settled) 1f else 0f, tween(500, easing = EaseUp), label = "kmh")
+            BasicText(
+                "${if (clock.speed < 10) "0" else ""}${clock.speed} KM/H",
+                style = TextStyle(
+                    fontFamily = MONO, fontSize = spx(11f), lineHeight = spx(11f), letterSpacing = .06f.em, color = INK
+                ),
+                modifier = Modifier
+                    .padding(start = 20.dp, top = (22f + statusTopDp).dp)
+                    .graphicsLayer { alpha = kmhA }
+            )
+
+            // الشريط: العنوان + البطاقات (يمر أفقياً بعد ما يخلص الفيديو)
+            Box(Modifier.fillMaxSize().padding(top = (vhDp * .36f).dp)) {
+                Row(
+                    Modifier
+                        .padding(top = (44f * u).dp)
+                        .wrapContentWidth(Alignment.Start, unbounded = true)
+                        .graphicsLayer {
+                            val y = env.scroll.value.toFloat()
+                            val r = clamp01((y - env.trackTop - A_SCROLL * env.vhPx) / (B * env.vhPx))
+                            translationX = env.vwPx - r * (stripTotal + .45f * env.vwPx)
+                        }
+                        .onSizeChanged { stripW = it.width.toFloat() }
+                        .padding(start = 22.dp),
+                    horizontalArrangement = Arrangement.spacedBy((56f * u).dp)
+                ) {
+                    Column(
+                        Modifier.onSizeChanged { leadW = it.width.toFloat() },
+                        verticalArrangement = Arrangement.spacedBy((20f * u).dp)
+                    ) {
+                        Column {
+                            KvCopy.SERVICES_TITLE.forEachIndexed { i, line ->
+                                BasicText(
+                                    line.uppercase(),
+                                    style = TextStyle(
+                                        fontFamily = ANTON, fontSize = spx(46f * u), lineHeight = spx(46f * u * .98f),
+                                        color = if (i == 2) COB else Color.White
+                                    ),
+                                    maxLines = 1, softWrap = false
+                                )
+                            }
+                        }
+                        Column(Modifier.width((300f * u).dp)) {
+                            val ps = TextStyle(
+                                fontFamily = ARCHIVO, fontSize = spx(13f * u), lineHeight = spx(13f * u * 1.5f),
+                                color = Color.White.copy(alpha = .62f)
+                            )
+                            BasicText(KvCopy.SERVICES_P1, style = ps)
+                            BasicText(KvCopy.SERVICES_P2, style = ps, modifier = Modifier.padding(top = (13f * u).dp))
+                        }
+                    }
+                    Row {
+                        KvCopy.CARDS.forEachIndexed { i, c ->
+                            val sFn = {
+                                val y = env.scroll.value.toFloat()
+                                val r = clamp01((y - env.trackTop - A_SCROLL * env.vhPx) / (B * env.vhPx))
+                                val tx = env.vwPx - r * (stripTotal + .45f * env.vwPx)
+                                val left = tx + 22f * d + leadW + 56f * u * d + i * 250f * u * d
+                                ((.98f - left / env.vwPx) / .3f).coerceIn(-.4f, 1.6f)
+                            }
+                            KvCard(c, u, first = i == 0, s = sFn)
+                        }
+                    }
+                }
+            }
+
+            // أزرار الحسابين: تظهر لما يستقر المشهد
+            val spA by animateFloatAsState(if (clock.settled) 1f else 0f, tween(600, easing = EaseUp), label = "spill")
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = (36f * u + 104f + navBottomDp).dp)
+                    .graphicsLayer {
+                        alpha = spA
+                        translationY = (1f - spA) * 24f * density
+                    },
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SpillPill(u, "Telegram ${KvCopy.TELEGRAM_HANDLE}") { onOpen(KvCopy.TELEGRAM_URL) }
+                SpillPill(u, "TikTok ${KvCopy.TIKTOK_HANDLE}") { onOpen(KvCopy.TIKTOK_URL) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpillPill(u: Float, text: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    BasicText(
+        text.uppercase(),
+        style = TextStyle(
+            fontFamily = ARCHIVO, fontWeight = FontWeight.Medium, fontSize = spx(10f * u), lineHeight = spx(10f * u),
+            letterSpacing = .1f.em, color = Color.White
+        ),
+        maxLines = 1, softWrap = false,
+        modifier = Modifier
+            .border(1.dp, Color.White.copy(alpha = .7f), shape)
+            .graphicsLayer { clip = true; this.shape = shape }
+            .clickable(onClick = onClick)
+            .padding(horizontal = (22f * u).dp, vertical = (11f * u).dp)
+    )
+}
+
+@Composable
+private fun KvCard(c: KvCopy.Card, u: Float, first: Boolean, s: () -> Float) {
+    val parsed = remember(c) { c.paths.map { PathParser().parsePathString(it).toPath() } }
+    Column(
+        Modifier
+            .width((250f * u).dp)
+            .drawBehind {
+                if (!first) drawRect(Color.White.copy(alpha = .12f), Offset.Zero, Size(1.dp.toPx(), size.height))
+            }
+            .padding(horizontal = (30f * u).dp)
+    ) {
+        Canvas(Modifier.size((38f * u).dp)) {
+            val sc = size.width / 38f
+            withTransform({ scale(sc, sc, Offset.Zero) }) {
+                for (p in parsed) drawPath(p, Color.White, style = Stroke(1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        Column(Modifier.padding(top = (22f * u).dp).sweepText(s)) {
+            val hs = TextStyle(
+                fontFamily = ANTON, fontSize = spx(26f * u), lineHeight = spx(26f * u * 1.05f), color = Color.White
+            )
+            BasicText(c.l1.uppercase(), style = hs, maxLines = 1, softWrap = false)
+            BasicText(c.l2.uppercase(), style = hs, maxLines = 1, softWrap = false)
+        }
+        BasicText(
+            c.body,
+            style = TextStyle(
+                fontFamily = ARCHIVO, fontSize = spx(13f * u), lineHeight = spx(13f * u * 1.5f), color = Color.White
+            ),
+            modifier = Modifier.padding(top = (14f * u).dp).sweepText(s)
+        )
+    }
+}
