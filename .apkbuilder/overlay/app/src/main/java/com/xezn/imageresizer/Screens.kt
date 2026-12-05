@@ -45,6 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -527,6 +530,8 @@ private fun GlassSliderRow(
 fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
     val fileBrowser = LocalFileBrowser.current
+    val themeReveal = LocalThemeReveal.current
+    var toggleCenter by remember { mutableStateOf(Offset.Zero) }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -661,8 +666,17 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 LiquidToggle(
                     selected = { settings.darkMode },
-                    onSelect = { settings.updateDarkMode(it) },
+                    onSelect = { v ->
+                        val window = ctx.findActivity()?.window
+                        if (themeReveal != null && window != null) {
+                            // دائرة تتوسع من مكان الزر وتكشف الثيم الجديد
+                            themeReveal.start(window, toggleCenter) { settings.updateDarkMode(v) }
+                        } else {
+                            settings.updateDarkMode(v)
+                        }
+                    },
                     backdrop = ui.backdrop,
+                    modifier = Modifier.onGloballyPositioned { toggleCenter = it.boundsInWindow().center },
                     dark = ui.dark
                 )
             }

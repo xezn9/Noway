@@ -84,6 +84,7 @@ fun App(settings: SettingsStore) {
 
     val gallery = remember { GalleryState() }
     val fileBrowser = remember { FileBrowserState() }
+    val themeReveal = remember { ThemeRevealState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
@@ -102,6 +103,7 @@ fun App(settings: SettingsStore) {
             LocalLayoutDirection provides LayoutDirection.Rtl,
             LocalGallery provides gallery,
             LocalFileBrowser provides fileBrowser,
+            LocalThemeReveal provides themeReveal,
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
@@ -213,6 +215,9 @@ fun App(settings: SettingsStore) {
 
                 // مستعرض الملفات المدمج (اختيار مجلد الحفظ): نفس الورقة السفلية
                 FileBrowserOverlay(fileBrowser, uiForContent)
+
+                // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
+                ThemeRevealOverlay(themeReveal)
             }
             }
         }
