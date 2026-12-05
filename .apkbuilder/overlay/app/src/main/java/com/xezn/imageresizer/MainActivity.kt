@@ -83,6 +83,7 @@ fun App(settings: SettingsStore) {
     }
 
     val gallery = remember { GalleryState() }
+    val fileBrowser = remember { FileBrowserState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
@@ -100,6 +101,7 @@ fun App(settings: SettingsStore) {
         CompositionLocalProvider(
             LocalLayoutDirection provides LayoutDirection.Rtl,
             LocalGallery provides gallery,
+            LocalFileBrowser provides fileBrowser,
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
@@ -208,6 +210,9 @@ fun App(settings: SettingsStore) {
 
                 // مستعرض الصور المدمج: شاشة كاملة فوق كل شي (حتى الشريط السفلي)
                 GalleryOverlay(gallery, uiForContent)
+
+                // مستعرض الملفات المدمج (اختيار مجلد الحفظ): نفس الورقة السفلية
+                FileBrowserOverlay(fileBrowser, uiForContent)
             }
             }
         }

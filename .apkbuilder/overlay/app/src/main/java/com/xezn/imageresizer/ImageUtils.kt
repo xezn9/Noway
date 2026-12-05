@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -12,6 +13,8 @@ import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.Locale
@@ -288,6 +291,40 @@ object ImageUtils {
 
     private fun sizeLabel(total: Long) = "${formatBytes(total)} = $total بايت"
 
+    private fun uniqueFile(dir: File, base: String, ext: String): File {
+        var f = File(dir, "$base.$ext")
+        var i = 1
+        while (f.exists()) {
+            f = File(dir, "$base ($i).$ext")
+            i++
+        }
+        return f
+    }
+
+    /** يحفظ مباشرة بمسار حقيقي (يحتاج إذن الوصول لكل الملفات). يرجّع null لو فشل عشان نرجع للتنزيلات */
+    private fun saveToFolderPath(
+        ctx: Context,
+        path: String,
+        base: String,
+        ext: String,
+        mime: String,
+        totalBytes: Long,
+        write: (OutputStream) -> Unit
+    ): SaveResult? {
+        val dir = File(path)
+        if (!dir.isDirectory || !dir.canWrite()) return null
+        val file = uniqueFile(dir, base, ext)
+        return try {
+            BufferedOutputStream(FileOutputStream(file), 256 * 1024).use { write(it) }
+            // يظهر الملف بالمعرض مباشرة
+            MediaScannerConnection.scanFile(ctx, arrayOf(file.absolutePath), arrayOf(mime), null)
+            SaveResult(true, "تم الحفظ في المجلد المخصص (${sizeLabel(totalBytes)})")
+        } catch (_: Exception) {
+            runCatching { file.delete() }   // ملف ناقص: نحذفه
+            null
+        }
+    }
+
     /** يحفظ الملف بالكتابة المباشرة (stream) عشان الأحجام الكبيرة (مئات الميجابايت) ما تملّي الذاكرة */
     fun saveStream(
         ctx: Context,
@@ -303,7 +340,11 @@ object ImageUtils {
 
         var folderFailed = false
         if (p.useCustomFolder) {
-            if (p.folderUri.isNotBlank()) {
+            // المجلد المختار من المستعرض المدمج (مسار حقيقي) له الأولوية
+            if (p.folderPath.isNotBlank()) {
+                val r = saveToFolderPath(ctx, p.folderPath, base, ext, mime, totalBytes, write)
+                if (r != null) return r
+            } else if (p.folderUri.isNotBlank()) {
                 var created: DocumentFile? = null
                 try {
                     val tree = DocumentFile.fromTreeUri(ctx, Uri.parse(p.folderUri))

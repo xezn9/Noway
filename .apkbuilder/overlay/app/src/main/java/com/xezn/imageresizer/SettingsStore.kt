@@ -32,7 +32,8 @@ data class ExportPrefs(
     val useCustomName: Boolean,
     val customName: String,
     val useCustomFolder: Boolean,
-    val folderUri: String
+    val folderUri: String,
+    val folderPath: String = ""
 )
 
 class SettingsStore(context: Context) {
@@ -48,6 +49,9 @@ class SettingsStore(context: Context) {
     var useCustomFolder by mutableStateOf(prefs.getBoolean("use_custom_folder", false))
         private set
     var folderUri by mutableStateOf(prefs.getString("folder_uri", "") ?: "")
+        private set
+    /** مسار المجلد المختار من المستعرض المدمج (له الأولوية على folderUri القديم المختار من مستعرض النظام) */
+    var folderPath by mutableStateOf(prefs.getString("folder_path", "") ?: "")
         private set
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
@@ -95,6 +99,11 @@ class SettingsStore(context: Context) {
     fun updateFolderUri(value: String) {
         folderUri = value
         prefs.edit().putString("folder_uri", value).apply()
+    }
+
+    fun updateFolderPath(value: String) {
+        folderPath = value
+        prefs.edit().putString("folder_path", value).apply()
     }
 
     fun updateDarkMode(value: Boolean) {
@@ -180,6 +189,7 @@ class SettingsStore(context: Context) {
         useCustomName = useCustomName,
         customName = customName,
         useCustomFolder = useCustomFolder,
-        folderUri = folderUri
+        folderUri = folderUri,
+        folderPath = folderPath
     )
 }

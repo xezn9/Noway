@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import java.io.File
 import com.kyant.backdrop.catalog.components.LiquidSlider
 import com.kyant.backdrop.catalog.components.LiquidToggle
 import com.xezn.imageresizer.anim.Cascade
@@ -525,7 +526,9 @@ private fun GlassSliderRow(
 @Composable
 fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
+    val fileBrowser = LocalFileBrowser.current
 
+    // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             try {
@@ -536,6 +539,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             } catch (_: Exception) {
             }
             settings.updateFolderUri(uri.toString())
+            settings.updateFolderPath("")
             settings.updateUseCustomFolder(true)
         }
     }
@@ -595,16 +599,22 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
-        val folderName = remember(settings.folderUri) {
-            if (settings.folderUri.isBlank()) null
-            else runCatching {
-                DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
-            }.getOrNull()
+        val folderName = remember(settings.folderPath, settings.folderUri) {
+            when {
+                settings.folderPath.isNotBlank() -> File(settings.folderPath).name
+                settings.folderUri.isBlank() -> null
+                else -> runCatching {
+                    DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
+                }.getOrNull()
+            }
+        }
+        val folderLabel = remember(settings.folderPath, folderName) {
+            if (settings.folderPath.isNotBlank()) storageRelativeLabel(File(settings.folderPath)) else folderName
         }
         Section(
             c, ui,
             footer = if (settings.useCustomFolder) {
-                if (folderName != null) "المجلد الحالي: $folderName" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
+                if (folderLabel != null) "المجلد الحالي: $folderLabel" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
             } else null
         ) {
             IosMenuRow(
@@ -626,7 +636,21 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                             value = folderName ?: "",
                             icon = R.drawable.ic_row_folder,
                             iconBg = IosColors.Cyan,
-                            onClick = { folderPicker.launch(null) }
+                            onClick = {
+                                if (fileBrowser != null) {
+                                    // مستعرض الملفات المدمج (نفس شكل مستعرض الصور)
+                                    fileBrowser.open(
+                                        startPath = settings.folderPath,
+                                        onSystemPicker = { folderPicker.launch(null) }
+                                    ) { path ->
+                                        settings.updateFolderPath(path)
+                                        settings.updateFolderUri("")
+                                        settings.updateUseCustomFolder(true)
+                                    }
+                                } else {
+                                    folderPicker.launch(null)
+                                }
+                            }
                         )
                     }
                 }
