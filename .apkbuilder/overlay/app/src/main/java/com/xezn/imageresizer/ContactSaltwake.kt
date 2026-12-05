@@ -7,7 +7,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -73,7 +75,9 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /*
  * واجهة "تواصل" بتصميم Saltwake (saltwake.html): ورقة بيج + إطار أسود مدوّر + موجات مرسومة بخط أسود
@@ -340,25 +344,58 @@ fun SaltwakeContact(revealBase: Int, onOpen: (String) -> Unit) {
     // t = الوقت بالثواني (للموج)، p = تقدّم المشهد من 0 (سفينة كبيرة) إلى 1 (القبطان والنص)
     val tState = remember { mutableFloatStateOf(0f) }
     val pState = remember { mutableFloatStateOf(0f) }
-    // nav: [0]=p وقت بداية الحركة، [1]=الهدف، [2]=وقت بداية الحركة (ms)، [3]=الوقت الحالي (ms)
-    val nav: FloatArray = remember { floatArrayOf(0f, 1f, 0f, 0f) }
-    val go: (Float) -> Unit = { to ->
-        if (nav[1] != to) {
-            nav[0] = pState.floatValue
-            nav[1] = to
-            nav[2] = nav[3]
-        }
+    // وضع الحركة: 0 = حركة الدخول (بالوقت)، 1 = الإصبع يسحب (p يتبع الإصبع مباشرة)، 2 = نابض يوصّل p للقرصان/السفينة بعد رفع الإصبع، 3 = استقرار
+    // motion[0] = الوضع، motion[1] = سرعة p (وحدة/ثانية) وقت النابض
+    val motion: FloatArray = remember { floatArrayOf(0f, 0f) }
+    val target: FloatArray = remember { floatArrayOf(1f) }
+    // المسافة (px) اللي لازم يسحبها الإصبع حتى يروح p من 0 إلى 1 (تنحسب من ارتفاع الشاشة)
+    val range: FloatArray = remember { floatArrayOf(1000f) }
+
+    val dragState = rememberDraggableState { dy ->
+        // سحب لأعلى (dy سالب) = p يزيد = القرصان، سحب لأسفل = p ينقص = السفينة
+        motion[0] = 1f
+        pState.floatValue = (pState.floatValue - dy / range[0]).coerceIn(0f, 1f)
     }
+
     LaunchedEffect(Unit) {
         delay(revealBase.toLong())
         var start = -1L
+        var last = -1L
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
-                if (start < 0L) start = now
+                if (start < 0L) {
+                    start = now
+                    last = now
+                }
+                val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 1f / 30f)
+                last = now
                 val ms = (now - start) / 1_000_000f
-                nav[3] = ms
                 tState.floatValue = ms / 1000f
-                pState.floatValue = mix(nav[0], nav[1], easeIO(seg(ms, nav[2], nav[2] + 2100f)))
+                when (motion[0].toInt()) {
+                    0 -> pState.floatValue = easeIO(seg(ms, 0f, 2100f))
+                    2 -> {
+                        // نابض شبه حرج: يكمّل بسرعة الإصبع ويستقر على الهدف
+                        val k = 140f
+                        val c = 2f * sqrt(k) * 0.85f
+                        var p = pState.floatValue
+                        var v = motion[1]
+                        var rem = dt
+                        while (rem > 0f) {
+                            val h = if (rem < 1f / 240f) rem else 1f / 240f
+                            v += (k * (target[0] - p) - c * v) * h
+                            p += v * h
+                            rem -= h
+                        }
+                        p = p.coerceIn(0f, 1f)
+                        if (abs(p - target[0]) < 0.0005f && abs(v) < 0.01f) {
+                            p = target[0]
+                            v = 0f
+                            motion[0] = 3f
+                        }
+                        motion[1] = v
+                        pState.floatValue = p
+                    }
+                }
             }
         }
     }
@@ -378,28 +415,31 @@ fun SaltwakeContact(revealBase: Int, onOpen: (String) -> Unit) {
         }
     }
 
-    val density0 = LocalDensity.current
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(PAPER)
-            .pointerInput(Unit) {
-                // سحب لأسفل = ترجع السفينة، سحب للأعلى = يرجع القرصان
-                val threshold = 36f * density0.density
-                var acc = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { acc = 0f },
-                    onVerticalDrag = { _, dy -> acc += dy },
-                    onDragEnd = {
-                        if (acc > threshold) go(0f) else if (acc < -threshold) go(1f)
-                    }
-                )
-            }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStarted = {
+                    motion[0] = 1f
+                    motion[1] = 0f
+                },
+                onDragStopped = { velocity ->
+                    // السرعة تنحوّل لوحدة p/ثانية، وبعدها نتوقع وين راح يوصل ونختار أقرب هدف
+                    val vp = (-velocity / range[0]).coerceIn(-6f, 6f)
+                    target[0] = if (pState.floatValue + vp * 0.18f > 0.5f) 1f else 0f
+                    motion[1] = vp
+                    motion[0] = 2f
+                }
+            )
     ) {
         val density = LocalDensity.current
         val dp1 = density.density
         val W = constraints.maxWidth.toFloat()
         val H = constraints.maxHeight.toFloat()
+        range[0] = H * 0.8f
 
         // الإطار الأسود: يترك شريط الحالة فوق، والشريط السفلي يبقى داخله
         val fl = 10f * dp1

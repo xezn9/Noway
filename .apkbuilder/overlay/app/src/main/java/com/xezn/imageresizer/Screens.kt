@@ -531,6 +531,10 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
     val fileBrowser = LocalFileBrowser.current
     val themeReveal = LocalThemeReveal.current
+    // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
+    // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
+    var pendingDark by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(settings.darkMode) { pendingDark = null }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -664,12 +668,16 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         Section(c, ui) {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 LiquidToggle(
-                    selected = { settings.darkMode },
+                    selected = { pendingDark ?: settings.darkMode },
                     onSelect = { v ->
                         val window = ctx.findActivity()?.window
                         if (themeReveal != null && window != null) {
+                            pendingDark = v   // الزر يبقى على اختيار المستخدم طول مدة الالتقاط
                             // تلاشي بنقاط من الأعلى للأسفل
-                            themeReveal.start(window) { settings.updateDarkMode(v) }
+                            themeReveal.start(window) {
+                                settings.updateDarkMode(v)
+                                pendingDark = null
+                            }
                         } else {
                             settings.updateDarkMode(v)
                         }
