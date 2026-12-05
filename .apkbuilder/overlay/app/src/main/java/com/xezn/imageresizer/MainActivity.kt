@@ -185,7 +185,7 @@ fun App(settings: SettingsStore) {
                     backdrop = backdropAll,
                     tabsCount = tabs.size,
                     dark = dark && !onPaper,
-                    accentColor = if (onPaper) Color(0xFF2F63FF) else accent,
+                    accentColor = accent,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()

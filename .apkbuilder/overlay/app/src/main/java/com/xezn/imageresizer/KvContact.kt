@@ -46,6 +46,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
@@ -191,7 +193,10 @@ object KvCopy {
 
 /* ---------------- ألوان وخطوط ---------------- */
 private val INK = Color(0xFF111111)
-private val COB = Color(0xFF2F63FF)
+/** اللون الأساسي للواجهة (الأزرق سابقاً): يجي من إعداد "لون الأزرار" بالتطبيق */
+private val LocalAccent = compositionLocalOf { Color(0xFF2F63FF) }
+/** درجة فاتحة من اللون (w = نسبة الأبيض) تُستخدم للهالة والكرة والأفق */
+private fun tint(c: Color, w: Float): Color = androidx.compose.ui.graphics.lerp(c, Color.White, w)
 private val LEDE_C = Color(0xFF5D6270)
 private val GREY = Color(0xFF6B6F78)
 private val HAIR = Color(0xFFD9DBE0)
@@ -285,11 +290,12 @@ private fun spx(v: Float): TextUnit = with(LocalDensity.current) { v.dp.toSp() }
 
 @Composable
 private fun GlitchText(text: String, style: TextStyle, p: State<Float>, modifier: Modifier = Modifier) {
+    val cob = LocalAccent.current
     val pq by remember(p) { derivedStateOf { floor(clamp01(p.value) * 14f) / 14f } }
     val fsPx = with(LocalDensity.current) { style.fontSize.toPx() }
     val q = pq
     val shadow = if (q >= 1f) null else Shadow(
-        color = COB.copy(alpha = kf(q, GL_SA)),
+        color = cob.copy(alpha = kf(q, GL_SA)),
         offset = Offset(kf(q, GL_SH) * fsPx, 0f),
         blurRadius = 0f
     )
@@ -338,10 +344,10 @@ private fun rememberSeen(env: Env, frac: Float = .85f): Seen {
 
 /* ---------------- الشاشة ---------------- */
 @Composable
-fun KvContact(revealBase: Int, onOpen: (String) -> Unit) {
+fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
     val density = LocalDensity.current
     val ctx = LocalContext.current
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalAccent provides accent) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -434,6 +440,7 @@ private fun KvHero(
     env: Env, clock: KvClock, revealBase: Int, statusTopDp: Float,
     onHeight: (Int) -> Unit, onAbout: () -> Unit, onServices: () -> Unit, onOpen: (String) -> Unit
 ) {
+    val cob = LocalAccent.current
     val base = revealBase.toLong()
     val vwDp = env.vwDp
     val vhDp = env.vhDp
@@ -484,7 +491,7 @@ private fun KvHero(
                         KvCopy.OVER.uppercase(),
                         style = TextStyle(
                             fontFamily = ARCHIVO, fontWeight = FontWeight.Bold, fontSize = spx(14f),
-                            lineHeight = spx(14f), letterSpacing = (-.005f).em, color = COB
+                            lineHeight = spx(14f), letterSpacing = (-.005f).em, color = cob
                         ),
                         modifier = Modifier.fadeUp(overP, 10f)
                     )
@@ -567,10 +574,11 @@ private fun KvHero(
 
 @Composable
 private fun KvPill(text: String, filled: Boolean, onClick: () -> Unit) {
+    val cob = LocalAccent.current
     Box(
         Modifier
             .height(40.dp)
-            .clip40(filled)
+            .clip40(filled, cob)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
@@ -579,17 +587,17 @@ private fun KvPill(text: String, filled: Boolean, onClick: () -> Unit) {
             text.uppercase(),
             style = TextStyle(
                 fontFamily = MONO, fontSize = spx(11f), lineHeight = spx(11f), letterSpacing = .09f.em,
-                color = if (filled) Color.White else COB
+                color = if (filled) (if (cob.luminance() > .6f) INK else Color.White) else cob
             )
         )
     }
 }
 
-private fun Modifier.clip40(filled: Boolean): Modifier {
+private fun Modifier.clip40(filled: Boolean, cob: Color): Modifier {
     val shape = RoundedCornerShape(50)
     return this
-        .then(if (filled) Modifier.background(COB, shape) else Modifier)
-        .border(1.3.dp, COB, shape)
+        .then(if (filled) Modifier.background(cob, shape) else Modifier)
+        .border(1.3.dp, cob, shape)
         .androidxClip(shape)
 }
 
@@ -665,6 +673,7 @@ private val sT = sin(TILT)
 
 @Composable
 private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
+    val cob = LocalAccent.current
     val ctx = LocalContext.current
     val globe = remember { buildGlobe(ctx.applicationContext) }
     val monoTf = remember { ResourcesCompat.getFont(ctx, R.font.kv_mono) ?: Typeface.MONOSPACE }
@@ -719,9 +728,9 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
             drawRect(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0f to rgba(47, 99, 255, .55f), .6f to rgba(47, 99, 255, .55f),
-                        .648f to rgba(90, 128, 255, .32f), .76f to rgba(169, 188, 255, .16f),
-                        1f to rgba(238, 242, 255, 0f)
+                        0f to cob.copy(alpha = .55f), .6f to cob.copy(alpha = .55f),
+                        .648f to tint(cob, .2f).copy(alpha = .32f), .76f to tint(cob, .58f).copy(alpha = .16f),
+                        1f to tint(cob, .92f).copy(alpha = 0f)
                     ),
                     center = Offset(cx - .05f * R, cy + .08f * R), radius = 1.5f * R
                 ),
@@ -731,7 +740,7 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0f to Color.White, .55f to Color(0xFFF6F8FF), .85f to Color(0xFFE8EEFF), 1f to Color(0xFFD5DFFF)
+                        0f to Color.White, .55f to tint(cob, .957f), .85f to tint(cob, .89f), 1f to tint(cob, .80f)
                     ),
                     center = Offset(cx + .2f * R, cy - .28f * R), radius = 1.2f * R
                 ),
@@ -742,8 +751,8 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
                 drawRect(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
-                            0f to rgba(47, 99, 255, 0f), .8f to rgba(47, 99, 255, 0f),
-                            .95f to rgba(47, 99, 255, .10f), 1f to rgba(47, 99, 255, .42f)
+                            0f to cob.copy(alpha = 0f), .8f to cob.copy(alpha = 0f),
+                            .95f to cob.copy(alpha = .10f), 1f to cob.copy(alpha = .42f)
                         ),
                         center = Offset(cx, cy), radius = R
                     ),
@@ -751,7 +760,7 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
                 )
                 drawRect(
                     brush = Brush.linearGradient(
-                        listOf(rgba(47, 99, 255, .30f), rgba(47, 99, 255, 0f)),
+                        listOf(cob.copy(alpha = .30f), cob.copy(alpha = 0f)),
                         start = Offset(cx - .8f * R, cy + .8f * R), end = Offset(cx + .2f * R, cy - .2f * R)
                     ),
                     topLeft = Offset(cx - R, cy - R), size = Size(2 * R, 2 * R), alpha = ga
@@ -793,7 +802,7 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
 
             // الحافة
             drawCircle(
-                color = rgba(47, 99, 255, .38f), radius = R, center = Offset(cx, cy),
+                color = cob.copy(alpha = .38f), radius = R, center = Offset(cx, cy),
                 style = Stroke(max(1f * d, 1.4f * uvPx)), alpha = ga
             )
             drawArc(
@@ -829,7 +838,7 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
                     val vis = q[2] > 0f || q[0] * q[0] + q[1] * q[1] > 1f
                     if (vis && hasPrev) {
                         drawLine(
-                            COB, Offset(cx + R * prevX, cy - R * prevY), Offset(cx + R * q[0], cy - R * q[1]),
+                            cob, Offset(cx + R * prevX, cy - R * prevY), Offset(cx + R * q[0], cy - R * q[1]),
                             strokeWidth = max(1f * d, 1.15f * uvPx), alpha = ga * .8f
                         )
                     }
@@ -849,7 +858,7 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
                 if (al <= 0f) continue
                 val px = cx + R * tmp[0]
                 val py = cy - R * tmp[1]
-                drawCircle(COB, pinR, Offset(px, py), alpha = ga * al)
+                drawCircle(cob, pinR, Offset(px, py), alpha = ga * al)
                 drawCircle(Color.White, pinR, Offset(px, py), alpha = ga * al, style = Stroke(1.5f * d))
                 textPaint.color = android.graphics.Color.argb((255f * ga * al).roundToInt().coerceIn(0, 255), 17, 17, 17)
                 drawContext.canvas.nativeCanvas.drawText(CITY_NAMES[c], px, py - (pinR + .55f * lab), textPaint)
@@ -861,6 +870,7 @@ private fun KvGlobe(env: Env, clock: KvClock, baseMs: Long) {
 /* ---------------- الأفق الأزرق (hz) ---------------- */
 @Composable
 private fun KvGlow(env: Env) {
+    val cob = LocalAccent.current
     Canvas(Modifier.fillMaxSize()) {
         val vh = size.height
         val vw = size.width
@@ -874,14 +884,14 @@ private fun KvGlow(env: Env) {
         val cyy = dd * vh - ry
         val stops = arrayOf(
             0f to Color(1f, 1f, 1f, 0f),
-            .985f to rgba(238, 242, 255, 0f),
-            1f to rgba(214, 224, 255, .6f),
-            1.06f to Color(0xFF9FB2FF),
-            1.14f to Color(0xFF5A80FF),
-            1.236f to Color(0xFF2F63FF),
-            1.32f to Color(0xFF5A80FF),
-            1.42f to Color(0xFFA9BCFF),
-            1.53f to Color(0xFFDFE6FF),
+            .985f to tint(cob, .92f).copy(alpha = 0f),
+            1f to tint(cob, .80f).copy(alpha = .6f),
+            1.06f to tint(cob, .52f),
+            1.14f to tint(cob, .2f),
+            1.236f to cob,
+            1.32f to tint(cob, .2f),
+            1.42f to tint(cob, .58f),
+            1.53f to tint(cob, .84f),
             1.65f to Color.White
         ).map { (it.first / 1.65f) to it.second }.toTypedArray()
         // الأفق يغطي بس غلاف الهيرو (قسم الأرقام يبقى فوقه)
@@ -985,6 +995,7 @@ private fun KvStats(env: Env, onOpen: (String) -> Unit) {
 
 @Composable
 private fun KvNumRow(env: Env, st: KvCopy.Stat, nSize: Float) {
+    val cob = LocalAccent.current
     val sn = rememberSeen(env)
     val go = sn.seen.value
     val li = rememberTimed(0, 700, EaseUp, go)
@@ -1004,7 +1015,7 @@ private fun KvNumRow(env: Env, st: KvCopy.Stat, nSize: Float) {
     ) {
         GlitchText(
             txt,
-            TextStyle(fontFamily = ANTON, fontSize = spx(nSize), lineHeight = spx(nSize), color = COB),
+            TextStyle(fontFamily = ANTON, fontSize = spx(nSize), lineHeight = spx(nSize), color = cob),
             gl
         )
         BasicText(
@@ -1060,15 +1071,15 @@ private class FrameCache(private val ctx: Context) {
 }
 
 /** ألوان نص البطاقة: أبيض يتحول لأزرق ثم يختفي، حسب موقع البطاقة على الشاشة (--s بالسكربت) */
-private fun sweepStops(s: Float): Array<Pair<Float, Color>> {
+private fun sweepStops(s: Float, cob: Color): Array<Pair<Float, Color>> {
     val p1 = s - .34f
     val p2 = s - .06f
     val p3 = s + .26f
-    val clear = COB.copy(alpha = 0f)
+    val clear = cob.copy(alpha = 0f)
     fun at(x: Float): Color = when {
         x <= p1 -> Color.White
-        x <= p2 -> androidx.compose.ui.graphics.lerp(Color.White, COB, (x - p1) / (p2 - p1))
-        x <= p3 -> androidx.compose.ui.graphics.lerp(COB, clear, (x - p2) / (p3 - p2))
+        x <= p2 -> androidx.compose.ui.graphics.lerp(Color.White, cob, (x - p1) / (p2 - p1))
+        x <= p3 -> androidx.compose.ui.graphics.lerp(cob, clear, (x - p2) / (p3 - p2))
         else -> clear
     }
     val xs = ArrayList<Float>()
@@ -1079,12 +1090,12 @@ private fun sweepStops(s: Float): Array<Pair<Float, Color>> {
     return Array(xs.size) { xs[it] to at(xs[it]) }
 }
 
-private fun Modifier.sweepText(s: () -> Float): Modifier = this
+private fun Modifier.sweepText(cob: Color, s: () -> Float): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
         drawRect(
-            brush = Brush.horizontalGradient(colorStops = sweepStops(s()), startX = 0f, endX = size.width),
+            brush = Brush.horizontalGradient(colorStops = sweepStops(s(), cob), startX = 0f, endX = size.width),
             blendMode = BlendMode.SrcIn
         )
     }
@@ -1093,6 +1104,7 @@ private fun Modifier.sweepText(s: () -> Float): Modifier = this
 private fun KvTrack(
     env: Env, clock: KvClock, frames: FrameCache, statusTopDp: Float, navBottomDp: Float, onOpen: (String) -> Unit
 ) {
+    val cob = LocalAccent.current
     val density = LocalDensity.current
     val vwDp = env.vwDp
     val vhDp = env.vhDp
@@ -1208,7 +1220,7 @@ private fun KvTrack(
                                     line.uppercase(),
                                     style = TextStyle(
                                         fontFamily = ANTON, fontSize = spx(46f * u), lineHeight = spx(46f * u * .98f),
-                                        color = if (i == 2) COB else Color.White
+                                        color = if (i == 2) cob else Color.White
                                     ),
                                     maxLines = 1, softWrap = false
                                 )
@@ -1277,6 +1289,7 @@ private fun SpillPill(u: Float, text: String, onClick: () -> Unit) {
 
 @Composable
 private fun KvCard(c: KvCopy.Card, u: Float, first: Boolean, s: () -> Float) {
+    val cob = LocalAccent.current
     val parsed = remember(c) { c.paths.map { PathParser().parsePathString(it).toPath() } }
     Column(
         Modifier
@@ -1292,7 +1305,7 @@ private fun KvCard(c: KvCopy.Card, u: Float, first: Boolean, s: () -> Float) {
                 for (p in parsed) drawPath(p, Color.White, style = Stroke(1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        Column(Modifier.padding(top = (22f * u).dp).sweepText(s)) {
+        Column(Modifier.padding(top = (22f * u).dp).sweepText(cob, s)) {
             val hs = TextStyle(
                 fontFamily = ANTON, fontSize = spx(26f * u), lineHeight = spx(26f * u * 1.05f), color = Color.White
             )
@@ -1304,7 +1317,7 @@ private fun KvCard(c: KvCopy.Card, u: Float, first: Boolean, s: () -> Float) {
             style = TextStyle(
                 fontFamily = ARCHIVO, fontSize = spx(13f * u), lineHeight = spx(13f * u * 1.5f), color = Color.White
             ),
-            modifier = Modifier.padding(top = (14f * u).dp).sweepText(s)
+            modifier = Modifier.padding(top = (14f * u).dp).sweepText(cob, s)
         )
     }
 }
