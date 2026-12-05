@@ -531,7 +531,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
     val fileBrowser = LocalFileBrowser.current
     val themeReveal = LocalThemeReveal.current
-    var toggleCenter by remember { mutableStateOf(Offset.Zero) }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -669,14 +668,13 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     onSelect = { v ->
                         val window = ctx.findActivity()?.window
                         if (themeReveal != null && window != null) {
-                            // دائرة تتوسع من مكان الزر وتكشف الثيم الجديد
-                            themeReveal.start(window, toggleCenter) { settings.updateDarkMode(v) }
+                            // تلاشي بنقاط من الأعلى للأسفل
+                            themeReveal.start(window) { settings.updateDarkMode(v) }
                         } else {
                             settings.updateDarkMode(v)
                         }
                     },
                     backdrop = ui.backdrop,
-                    modifier = Modifier.onGloballyPositioned { toggleCenter = it.boundsInWindow().center },
                     dark = ui.dark
                 )
             }

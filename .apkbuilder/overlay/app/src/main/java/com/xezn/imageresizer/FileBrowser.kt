@@ -14,6 +14,37 @@ import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
+import com.xezn.imageresizer.anim.POWER4_OUT
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,8 +68,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -183,19 +212,94 @@ fun FileBrowserOverlay(state: FileBrowserState, ui: UiCtx) {
     }
 }
 
+/* ------------------------------------------------------------------ */
+/*  الانيميشنات                                                         */
+/* ------------------------------------------------------------------ */
+
+/** ضغطة بنطّة: يصغر وقت اللمس ويرجع بنطّ زنبركي لما تفلت. (استعمله قبل clip وbackground) */
+@Composable
+private fun Modifier.bounceClick(
+    pressedScale: Float = 0.92f,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 600f),
+        label = "press"
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+}
+
+/** ظهور المربعات: تكبر من 82% مع فيد وبنطة خفيفة، بتأخير متدرّج (cascade) */
+@Composable
+private fun Modifier.popIn(enabled: Boolean, index: Int): Modifier {
+    val p = remember { Animatable(if (enabled) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (enabled) {
+            delay(index * 22L)
+            p.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f))
+        }
+    }
+    return this.graphicsLayer {
+        val v = p.value
+        alpha = v.coerceIn(0f, 1f)
+        val sc = 0.82f + 0.18f * v
+        scaleX = sc
+        scaleY = sc
+    }
+}
+
+/**
+ * الدخول لمجلد: الصفحة الجديدة تنزلق من اليسار (اتجاه التنقل بالعربي) والقديمة تتراجع شوي،
+ * والرجوع بالعكس. big=false نسخة أخف للعنوان.
+ */
+private fun AnimatedContentTransitionScope<File>.dirTransition(big: Boolean): ContentTransform {
+    val forward = targetState.path.startsWith(initialState.path + "/")
+    val dur = if (big) 440 else 380
+    val inDiv = if (big) 1 else 3
+    return if (forward) {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(tween(dur, easing = POWER4_OUT)) { -it / inDiv } +
+                fadeIn(tween(260)),
+            initialContentExit = slideOutHorizontally(tween(dur, easing = POWER4_OUT)) { it / (if (big) 4 else 3) } +
+                fadeOut(tween(200)),
+            targetContentZIndex = 1f
+        )
+    } else {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(tween(dur, easing = POWER4_OUT)) { it / (if (big) 4 else 3) } +
+                fadeIn(tween(260)),
+            initialContentExit = slideOutHorizontally(tween(dur, easing = POWER4_OUT)) { -it / inDiv } +
+                fadeOut(tween(200)),
+            targetContentZIndex = -1f
+        )
+    }
+}
+
 @Composable
 private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: () -> Unit) {
     val ctx = LocalContext.current
     val root = remember { storageRoot() }
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
 
     var access by remember { mutableStateOf(hasStorageAccess(ctx)) }
     var current by remember { mutableStateOf(resolveStart(state.startPath)) }
-    var entries by remember { mutableStateOf<List<BrowserEntry>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
-    val gridState = rememberLazyGridState()
     val focus = remember { FocusRequester() }
+    val nudge = remember { Animatable(0f) }
+    // كل مجلد يحتفظ بمكان تمريره، فلما ترجع له يلقاه زي ما تركته
+    val scrollStates = remember { HashMap<String, LazyGridState>() }
 
     val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         access = hasStorageAccess(ctx)
@@ -239,31 +343,25 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
         if (dir.isDirectory || dir.mkdirs()) {
             newName = ""
             creating = false
-            current = dir   // ندخل المجلد الجديد على طول
+            current = dir   // ندخل المجلد الجديد على طول (بانيميشن الدخول)
             reload++
         } else {
             Toast.makeText(ctx, "تعذر إنشاء المجلد", Toast.LENGTH_SHORT).show()
         }
     }
 
-    LaunchedEffect(access, current, reload) {
-        if (access) {
-            entries = withContext(Dispatchers.IO) {
-                runCatching { listDir(current) }.getOrDefault(emptyList())
-            }
-        }
-    }
-    // كل ما ندخل مجلد: ارجع لأول الشبكة وسكّر خانة المجلد الجديد
-    LaunchedEffect(current) {
-        gridState.scrollToItem(0)
-        creating = false
-    }
+    // كل ما ندخل مجلد: سكّر خانة المجلد الجديد
+    LaunchedEffect(current) { creating = false }
     LaunchedEffect(creating) {
-        if (creating) runCatching { focus.requestFocus() }
+        if (creating) {
+            delay(80)
+            runCatching { focus.requestFocus() }
+        } else {
+            focusManager.clearFocus()
+        }
     }
 
     val bg = if (ui.dark) Color.Black else Color(0xFFF2F2F7)
-    val list = entries
     val writable = remember(current, reload, access) { current.canWrite() }
 
     PullSheet(
@@ -299,38 +397,85 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             Column(Modifier.fillMaxSize()) {
-                // الترويسة: اسم المجلد الحالي ومساره، وأزرار (فوق) و(مجلد جديد)
+                // الترويسة: اسم المجلد الحالي ومساره (ينزلقون مع التنقل)، وأزرار (فوق) و(مجلد جديد)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(start = 20.dp, end = 20.dp, top = 34.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (current.path == root.path) "التخزين الداخلي" else current.name,
-                            color = ui.text,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            storageRelativeLabel(current),
-                            color = ui.subText,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    AnimatedContent(
+                        targetState = current,
+                        transitionSpec = { dirTransition(big = false) },
+                        modifier = Modifier.weight(1f),
+                        label = "title"
+                    ) { dir ->
+                        Column {
+                            Text(
+                                if (dir.path == root.path) "التخزين الداخلي" else dir.name,
+                                color = ui.text,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                dir.path,
+                                color = ui.subText,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    if (canGoUp) {
-                        RoundIconButton(ui, onClick = { goUp() }) { GlyphUp(ui.text) }
-                        Spacer(Modifier.width(8.dp))
+
+                    // زر (فوق): يطلع بتكبير زنبركي ويختفي بتصغير، والزر اللي جنبه ينزاح بنعومة
+                    AnimatedVisibility(
+                        visible = canGoUp,
+                        enter = fadeIn(tween(200)) +
+                            scaleIn(spring(dampingRatio = 0.6f, stiffness = 400f), initialScale = 0.4f) +
+                            expandHorizontally(spring(dampingRatio = 0.8f, stiffness = 400f)),
+                        exit = fadeOut(tween(150)) +
+                            scaleOut(tween(180), targetScale = 0.4f) +
+                            shrinkHorizontally(tween(220))
+                    ) {
+                        Row {
+                            RoundIconButton(ui, onClick = {
+                                // السهم يطلع لفوق نطة صغيرة ويرجع
+                                scope.launch {
+                                    nudge.animateTo(-16f, tween(80))
+                                    nudge.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 500f))
+                                }
+                                goUp()
+                            }) {
+                                GlyphUp(ui.text, Modifier.graphicsLayer { translationY = nudge.value })
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
                     }
-                    RoundIconButton(ui, onClick = { creating = !creating }) { GlyphPlus(ui.text) }
+
+                    // زر (+): يدور 45° ويصير × بلون التطبيق وقت فتح خانة الاسم
+                    val rot by animateFloatAsState(
+                        targetValue = if (creating) 45f else 0f,
+                        animationSpec = spring(dampingRatio = 0.6f, stiffness = 300f),
+                        label = "plusRot"
+                    )
+                    val plusColor by animateColorAsState(
+                        targetValue = if (creating) Color.White else ui.text,
+                        animationSpec = tween(260),
+                        label = "plusColor"
+                    )
+                    RoundIconButton(ui, active = creating, onClick = { creating = !creating }) {
+                        GlyphPlus(plusColor, Modifier.graphicsLayer { rotationZ = rot })
+                    }
                 }
 
-                if (creating) {
+                // خانة اسم المجلد الجديد: تنفتح بتمدد زنبركي وتنطوي لما تسكّرها
+                AnimatedVisibility(
+                    visible = creating,
+                    enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(220)) + fadeOut(tween(120))
+                ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -361,11 +506,18 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                                     .focusRequester(focus)
                             )
                         }
+                        val canCreate = newName.isNotBlank()
+                        val createAlpha by animateFloatAsState(
+                            targetValue = if (canCreate) 1f else 0.4f,
+                            animationSpec = tween(200),
+                            label = "createAlpha"
+                        )
                         Box(
                             Modifier
+                                .alpha(createAlpha)
+                                .bounceClick(0.88f, enabled = canCreate) { createFolder() }
                                 .clip(CircleShape)
                                 .background(ui.accent)
-                                .clickable { createFolder() }
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -374,22 +526,22 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                     }
                 }
 
+                // محتوى المجلد: كل مجلد صفحة مستقلة تنزلق عند الدخول والرجوع
                 Box(Modifier.weight(1f)) {
-                    when {
-                        list == null -> CenterMessage(ui = ui, text = "جارٍ التحميل...")
-                        list.isEmpty() -> CenterMessage(ui = ui, text = "المجلد فارغ")
-                        else -> LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Fixed(3),
-                            contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = navBottom + 100.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(list, key = { it.file.path }) { e ->
-                                EntryTile(e, ui, onOpen = { current = e.file })
-                            }
-                        }
+                    AnimatedContent(
+                        targetState = current,
+                        transitionSpec = { dirTransition(big = true) },
+                        label = "dir"
+                    ) { dir ->
+                        DirContent(
+                            dir = dir,
+                            reload = reload,
+                            ui = ui,
+                            bg = bg,
+                            bottomPad = navBottom + 100.dp,
+                            gridState = scrollStates.getOrPut(dir.path) { LazyGridState() },
+                            onOpen = { current = it }
+                        )
                     }
                 }
             }
@@ -402,20 +554,32 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                     .height(navBottom + 110.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
             )
+
+            // زر الاختيار: لونه ونصه يتبدّلون بنعومة حسب قابلية الكتابة، ويبنّط بالضغط
+            val pickBg by animateColorAsState(
+                targetValue = if (writable) ui.accent else ui.fieldBg,
+                animationSpec = tween(300),
+                label = "pickBg"
+            )
+            val pickText by animateColorAsState(
+                targetValue = if (writable) Color.White else ui.subText,
+                animationSpec = tween(300),
+                label = "pickText"
+            )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, bottom = navBottom + 16.dp)
+                    .bounceClick(0.96f, enabled = writable) { state.pick(current.path) }
                     .clip(CircleShape)
-                    .background(if (writable) ui.accent else ui.fieldBg)
-                    .then(if (writable) Modifier.clickable { state.pick(current.path) } else Modifier)
+                    .background(pickBg)
                     .padding(vertical = 15.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     if (writable) "اختيار هذا المجلد" else "لا يمكن الحفظ في هذا المجلد",
-                    color = if (writable) Color.White else ui.subText,
+                    color = pickText,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -424,18 +588,65 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
     }
 }
 
+/** صفحة مجلد واحد: تحمّل محتواها بنفسها، عشان الصفحة القديمة تبقى سليمة وهي تنزلق للخارج */
 @Composable
-private fun EntryTile(e: BrowserEntry, ui: UiCtx, onOpen: () -> Unit) {
-    val base = Modifier
-        .aspectRatio(1f)
-        .clip(RoundedCornerShape(6.dp))
+private fun DirContent(
+    dir: File,
+    reload: Int,
+    ui: UiCtx,
+    bg: Color,
+    bottomPad: Dp,
+    gridState: LazyGridState,
+    onOpen: (File) -> Unit
+) {
+    val listing by produceState<List<BrowserEntry>?>(null, dir, reload) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { listDir(dir) }.getOrDefault(emptyList())
+        }
+    }
+    val list = listing
+    // أول مرة يظهر المسار نشغّل ظهور المربعات المتدرج، وبعدها (تمرير) لا
+    val seen = remember { HashSet<String>() }
+
+    // خلفية صلبة عشان الصفحة اللي فوق تغطي اللي تحتها وقت الانزلاق
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(bg)
+    ) {
+        when {
+            list == null -> CenterMessage(ui = ui, text = "جارٍ التحميل...")
+            list.isEmpty() -> CenterMessage(ui = ui, text = "المجلد فارغ")
+            else -> LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = bottomPad),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(list, key = { _, e -> e.file.path }) { i, e ->
+                    val animateIn = remember { i < 18 && seen.add(e.file.path) }
+                    EntryTile(e, ui, i, animateIn, onOpen = { onOpen(e.file) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryTile(e: BrowserEntry, ui: UiCtx, index: Int, animateIn: Boolean, onOpen: () -> Unit) {
+    val pop = Modifier.popIn(animateIn, index)
+    val shape = RoundedCornerShape(6.dp)
 
     when {
-        // مجلد: أيقونة بلون التطبيق واسمه، ويفتح باللمس
+        // مجلد: أيقونة بلون التطبيق واسمه، يبنّط بالضغط ويفتح
         e.isDir -> Column(
-            base
+            pop
+                .bounceClick(0.92f, onClick = onOpen)
+                .aspectRatio(1f)
+                .clip(shape)
                 .background(ui.fieldBg)
-                .clickable(onClick = onOpen)
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -457,11 +668,13 @@ private fun EntryTile(e: BrowserEntry, ui: UiCtx, onOpen: () -> Unit) {
         }
 
         // صورة: مصغّرة، خافتة شوي لأنها للعرض فقط
-        e.isImage -> ImageFileTile(e, ui, base.alpha(0.6f))
+        e.isImage -> ImageFileTile(e, ui, pop.aspectRatio(1f).clip(shape).alpha(0.6f))
 
         // أي ملف ثاني: أيقونة واسم، للعرض فقط
         else -> Column(
-            base
+            pop
+                .aspectRatio(1f)
+                .clip(shape)
                 .alpha(0.6f)
                 .background(ui.fieldBg)
                 .padding(8.dp),
@@ -522,22 +735,33 @@ private fun ImageFileTile(e: BrowserEntry, ui: UiCtx, modifier: Modifier) {
     }
 }
 
+/** زر دائري: يبنّط بالضغط، ولما يكون active يتلوّن بلون التطبيق بنعومة */
 @Composable
-private fun RoundIconButton(ui: UiCtx, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+private fun RoundIconButton(
+    ui: UiCtx,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val bgc by animateColorAsState(
+        targetValue = if (active) ui.accent else ui.fieldBg,
+        animationSpec = tween(260),
+        label = "btnBg"
+    )
     Box(
         Modifier
+            .bounceClick(0.86f, onClick = onClick)
             .size(40.dp)
             .clip(CircleShape)
-            .background(ui.fieldBg)
-            .clickable(onClick = onClick),
+            .background(bgc),
         contentAlignment = Alignment.Center,
         content = content
     )
 }
 
 @Composable
-private fun GlyphUp(color: Color) {
-    Canvas(Modifier.size(18.dp)) {
+private fun GlyphUp(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
         val w = size.width
         val h = size.height
         val sw = 2.2.dp.toPx()
@@ -548,8 +772,8 @@ private fun GlyphUp(color: Color) {
 }
 
 @Composable
-private fun GlyphPlus(color: Color) {
-    Canvas(Modifier.size(18.dp)) {
+private fun GlyphPlus(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
         val w = size.width
         val h = size.height
         val sw = 2.2.dp.toPx()
