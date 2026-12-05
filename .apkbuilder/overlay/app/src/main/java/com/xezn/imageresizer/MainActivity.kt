@@ -76,7 +76,7 @@ fun App(settings: SettingsStore) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, view)
-            // تبويب التواصل ورقة بيج (Saltwake)، فأيقونات شريط الحالة والتنقل تصير غامقة
+            // تبويب التواصل أبيض (KV Freight)، فأيقونات شريط الحالة والتنقل تصير غامقة
             controller.isAppearanceLightStatusBars = !dark || tab == 2
             controller.isAppearanceLightNavigationBars = !dark || tab == 2
         }

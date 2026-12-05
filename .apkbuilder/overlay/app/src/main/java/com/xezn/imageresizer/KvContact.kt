@@ -1246,7 +1246,7 @@ private fun KvTrack(
                     .padding(bottom = (36f * u + 104f + navBottomDp).dp)
                     .graphicsLayer {
                         alpha = spA
-                        translationY = (1f - spA) * 24f * density
+                        translationY = (1f - spA) * 24f * this.density
                     },
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
