@@ -120,6 +120,24 @@ fun LiquidToggle(
             }
     }
 
+    // دالة عادية (مو داخل awaitEachGesture) لأن الـ launch هناك ما يقدر ينادي دوال suspend.
+    // ننتظر: الإبهام وصل للطرف + حجم الضغط (الزجاج) رجع لوضعه الطبيعي، وبعدها نبلّغ onSettled.
+    // المهلة احتياط عشان ما نعلق لو صار شي غير متوقع.
+    fun watchSettle(target: Boolean) {
+        if (currentOnSettled == null) return
+        val goal = if (target) 1f else 0f
+        settleJob[0]?.cancel()
+        settleJob[0] = animationScope.launch {
+            withTimeoutOrNull(2000) {
+                snapshotFlow {
+                    abs(dampedDragAnimation.value - goal) < 0.005f &&
+                        dampedDragAnimation.pressProgress < 0.02f
+                }.first { it }
+            }
+            currentOnSettled?.invoke(target)
+        }
+    }
+
     val trackBackdrop = rememberLayerBackdrop()
 
     Box(
@@ -168,20 +186,7 @@ fun LiquidToggle(
                     if (target != startSelected) currentOnSelect(target)
                     dampedDragAnimation.release()
 
-                    if (target != startSelected && currentOnSettled != null) {
-                        val goal = if (target) 1f else 0f
-                        settleJob[0] = animationScope.launch {
-                            // ننتظر: الإبهام وصل للطرف + حجم الضغط (الزجاج) رجع لوضعه الطبيعي.
-                            // المهلة احتياط عشان ما نعلق لو صار شي غير متوقع.
-                            withTimeoutOrNull(2000) {
-                                snapshotFlow {
-                                    abs(dampedDragAnimation.value - goal) < 0.005f &&
-                                        dampedDragAnimation.pressProgress < 0.02f
-                                }.first { it }
-                            }
-                            currentOnSettled?.invoke(target)
-                        }
-                    }
+                    if (target != startSelected) watchSettle(target)
                 }
             },
         contentAlignment = Alignment.CenterStart
