@@ -90,7 +90,7 @@ fun App(settings: SettingsStore) {
     val backdropBg = rememberLayerBackdrop()
 
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
-    val liveBg = rememberLiveBackground(dark, accent)
+    val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible })
 
     val colorScheme = if (dark) {
         darkColorScheme(primary = accent)

@@ -20,17 +20,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PointMode
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -43,9 +43,15 @@ import kotlin.math.roundToInt
 /*
  * انيميشن التبديل بين الداكن والفاتح (موجة نقاط من الأعلى للأسفل):
  *  1) نلتقط صورة للشاشة الحالية بالضبط (PixelCopy، يلتقط حتى الزجاج والـ blur والشيدرز)
- *  2) نبدّل الثيم تحت الصورة
- *  3) موجة تنزل من فوق لتحت، وكل صف نقاط يمر بثلاث مراحل: النقاط تكبر وتغطي الصورة القديمة بلون الوضع الجديد
- *     (أسود للداكن، أبيض مائل للرمادي للفاتح) لين تلتحم، تثبت لحظة، وبعدين تصغر وتختفي فيظهر الثيم الجديد تحتها
+ *  2) نعرض الصورة فوق كل شي، وبعد ما تنرسم أول مرة نبدّل الثيم تحتها (إطار مستقل عن الالتقاط)
+ *  3) ننتظر كم إطار لين تخلص إعادة التركيب الثقيلة، وبعدها بس نشغّل الموجة (عشان الهتكة ما تاكل من وقت الانيميشن)
+ *  4) موجة تنزل من فوق لتحت، وكل صف نقاط يمر بثلاث مراحل: النقاط تكبر وتغطي الصورة القديمة بلون الوضع الجديد
+ *     لين تلتحم، تثبت لحظة، وبعدين تصغر وتختفي فيظهر الثيم الجديد تحتها
+ *
+ * تحسينات الأداء عن النسخة السابقة:
+ *  - ما عاد في طبقة Offscreen بحجم الشاشة ولا BlendMode.Clear: الصورة القديمة تنرسم بس من خط المسح لتحت.
+ *  - النقاط تنرسم بـ FloatArray + Paint واحد يُعاد استعماله (كان ينشئ ArrayList<Offset> لكل صف بكل إطار = ضغط على الـ GC).
+ *  - تبديل الثيم (إعادة تركيب كل الواجهة) ما عاد يصير بنفس إطار الالتقاط.
  *
  * الاستعمال: LocalThemeReveal.current?.start(window, toDark = v) { settings.updateDarkMode(v) }
  */
@@ -55,11 +61,17 @@ class ThemeRevealState {
 
     private var capturing = false
 
+    /** تبديل الثيم المؤجل: يُنفَّذ مرة وحدة، وآخر طلب يفوز لو الزر انضغط أكثر من مرة */
+    private var pending: (() -> Unit)? = null
+
     /** لون النقاط = لون خلفية الوضع الجديد (يتحدد في start) */
     internal var coverColor by mutableStateOf(Color.Black)
         private set
 
     val running: Boolean get() = snapshot != null || capturing
+
+    /** الصورة القديمة معروضة فوق الشاشة (الخلفية المتحركة تتوقف طول هالفترة) */
+    val overlayVisible: Boolean get() = snapshot != null
 
     /**
      * يبدّل الثيم بالانيميشن. apply هو اللي يغيّر الثيم فعلياً، ويُستدعى مرة وحدة دايماً
@@ -68,7 +80,8 @@ class ThemeRevealState {
     fun start(window: Window, toDark: Boolean, apply: () -> Unit) {
         coverColor = if (toDark) Color(0xFF000000) else Color(0xFFF4F4F7)
         if (running) {
-            apply()
+            // لسا ما بُدّل الثيم (ينتظر الالتقاط أو أول إطار): آخر طلب يحل محل القديم، وإلا نبدّل مباشرة
+            if (pending != null) pending = apply else apply()
             return
         }
         val decor = window.decorView
@@ -79,32 +92,41 @@ class ThemeRevealState {
             return
         }
         capturing = true
+        pending = apply
         val bmp = try {
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         } catch (_: Throwable) {
             capturing = false
-            apply()
+            flush()
             return
         }
         try {
             PixelCopy.request(window, bmp, { result ->
                 capturing = false
                 if (result == PixelCopy.SUCCESS) {
-                    // نفس اللحظة: الصورة القديمة فوق، والثيم الجديد تحتها (يتركّبون بنفس الإطار)
+                    // الصورة القديمة تظهر فوق؛ الـ overlay هو اللي يبدّل الثيم بعد أول إطار يرسمها
                     snapshot = bmp.asImageBitmap()
                 } else {
                     bmp.recycle()
+                    flush()
                 }
-                apply()
             }, Handler(Looper.getMainLooper()))
         } catch (_: Throwable) {
             capturing = false
             bmp.recycle()
-            apply()
+            flush()
         }
     }
 
+    /** ينفّذ تبديل الثيم المؤجل (لو موجود) */
+    internal fun flush() {
+        val p = pending
+        pending = null
+        p?.invoke()
+    }
+
     internal fun finish() {
+        flush()
         snapshot = null
     }
 }
@@ -144,27 +166,31 @@ fun ThemeRevealOverlay(state: ThemeRevealState) {
     val cover = state.coverColor
     val progress = remember(snap) { Animatable(0f) }
     LaunchedEffect(snap) {
+        // 1) أول إطار يرسم الصورة القديمة فقط (مطابقة للشاشة، فما يبين أي تغيير)
+        withFrameNanos { }
+        // 2) هسه نبدّل الثيم تحت الصورة. هذا الإطار ثقيل (إعادة تركيب كل الواجهة)
+        state.flush()
+        // 3) ننتظر لين يستقر الأداء قبل ما نشغّل ساعة الانيميشن، وإلا الموجة تقفز لقدام بعد الهتكة
+        repeat(3) { withFrameNanos { } }
         progress.animateTo(1f, tween(1500, easing = CubicBezierEasing(0.35f, 0f, 0.3f, 1f)))
         state.finish()
     }
 
-    Canvas(
-        Modifier
-            .fillMaxSize()
-            // طبقة مستقلة، عشان BlendMode.Clear يثقب الصورة بس وما يمسح اللي تحتها
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    ) {
-        drawImage(
-            image = snap,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(snap.width, snap.height),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-        )
+    // Paint واحد ومصفوفة نقاط وحدة تنعاد كل إطار (بدون تخصيص ذاكرة داخل الرسم)
+    val dotPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+    }
+    val pts = remember { FloatArray(4096) }
 
+    Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val s = 11.dp.toPx()          // المسافة بين مراكز النقاط (أصغر من قبل)
+        val wi = w.roundToInt()
+        val hi = h.roundToInt()
+        val s = 11.dp.toPx()          // المسافة بين مراكز النقاط
         val rowStep = s * 0.866f      // صفوف متداخلة (شبكة سداسية) عشان التحام النقاط يغطي كل شي
         val fullD = 2f * s * 0.62f    // قطر يكفي إن النقاط تلتحم وتغطي كل شي
         val band = h * 0.40f          // ارتفاع الموجة: صفوف تكبر ثم تصغر على هالمسافة
@@ -174,14 +200,23 @@ fun ThemeRevealOverlay(state: ThemeRevealState) {
         // مرحلة الصف: 0 = ما وصلته الموجة، 1 = عدّت عليه. الصفوف العليا تبدأ وتخلص أول
         fun rowU(i: Int): Float = (front - i * rowStep) / band
 
-        // 1) الصورة القديمة تنمسح من الأعلى للصف اللي وصل لنص مرحلته (النقاط حينها ملتحمة وتغطي المسح)
+        // 1) الصورة القديمة تنرسم بس تحت خط المسح (النقاط فوق الخط ملتحمة وتغطي المسح).
+        //    نفس نتيجة Clear القديمة بس بدون طبقة Offscreen بحجم الشاشة.
         val clearTo = floor((front - 0.5f * band) / rowStep).toInt()
-        if (clearTo >= 0) {
-            drawRect(
-                color = Color.Black,
-                topLeft = Offset.Zero,
-                size = Size(w, (clearTo.coerceAtMost(rows) * rowStep + s * 0.6f).coerceAtMost(h)),
-                blendMode = BlendMode.Clear
+        val clearH = if (clearTo >= 0) {
+            (clearTo.coerceAtMost(rows) * rowStep + s * 0.6f).coerceAtMost(h)
+        } else 0f
+        val y0 = clearH.roundToInt().coerceIn(0, hi)
+        if (y0 < hi) {
+            val k = snap.height.toFloat() / h
+            val srcY = (y0 * k).roundToInt().coerceIn(0, snap.height - 1)
+            drawImage(
+                image = snap,
+                srcOffset = IntOffset(0, srcY),
+                srcSize = IntSize(snap.width, snap.height - srcY),
+                dstOffset = IntOffset(0, y0),
+                dstSize = IntSize(wi, hi - y0),
+                filterQuality = FilterQuality.None
             )
         }
 
@@ -198,25 +233,26 @@ fun ThemeRevealOverlay(state: ThemeRevealState) {
 
         // 3) باقي الصفوف: نقاط بلون الوضع الجديد، تكبر قبل الالتحام وتصغر بعده
         val lo = max(0, floor((front - band) / rowStep).toInt())
-        val hi = min(rows, ceil(front / rowStep).toInt())
-        for (i in lo..hi) {
-            if (i in plateauA..plateauB) continue
-            val d = fullD * dotSize(rowU(i))
-            if (d < 0.5f) continue
-            val y = i * rowStep
-            var x = (if (i % 2 == 1) s / 2f else 0f) - s
-            val pts = ArrayList<Offset>()
-            while (x <= w + s) {
-                pts.add(Offset(x, y))
-                x += s
+        val hiRow = min(rows, ceil(front / rowStep).toInt())
+        dotPaint.color = cover.toArgb()
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            for (i in lo..hiRow) {
+                if (i in plateauA..plateauB) continue
+                val d = fullD * dotSize(rowU(i))
+                if (d < 0.5f) continue
+                val y = i * rowStep
+                var x = (if (i % 2 == 1) s / 2f else 0f) - s
+                var n = 0
+                while (x <= w + s && n + 2 <= pts.size) {
+                    pts[n] = x
+                    pts[n + 1] = y
+                    n += 2
+                    x += s
+                }
+                dotPaint.strokeWidth = d
+                nc.drawPoints(pts, 0, n, dotPaint)
             }
-            drawPoints(
-                points = pts,
-                pointMode = PointMode.Points,
-                color = cover,
-                strokeWidth = d,
-                cap = StrokeCap.Round
-            )
         }
     }
 }

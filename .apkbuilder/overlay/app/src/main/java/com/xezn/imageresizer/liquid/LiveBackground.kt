@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -278,7 +281,7 @@ class LiveBackground private constructor(
 
 /** ينشئ الخلفية حسب الوضع (داكن = أسود + نقاط بيضاء، فاتح = أبيض + نقاط سوداء) ويشغّل الحركة. */
 @Composable
-fun rememberLiveBackground(dark: Boolean, accent: Color): LiveBackground {
+fun rememberLiveBackground(dark: Boolean, accent: Color, paused: () -> Boolean = { false }): LiveBackground {
     val density = LocalDensity.current.density
     val litColor = accent.toArgb()
     val bg = remember(dark, litColor, density) {
@@ -290,8 +293,15 @@ fun rememberLiveBackground(dark: Boolean, accent: Color): LiveBackground {
             dotColor = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
         )
     }
+    // الحركة تتوقف طول انيميشن تبديل الثيم (الشاشة مغطاة بصورة، والحركة تحتها تاكل من ميزانية الإطار).
+    // نقرأ الـ state داخل snapshotFlow عشان ما نعمل إعادة تركيب لـ App كله.
+    val pausedNow by rememberUpdatedState(paused)
+    LaunchedEffect(bg) {
+        snapshotFlow { pausedNow() }.collect { p ->
+            if (p) bg.stopDrift() else bg.startDrift()
+        }
+    }
     DisposableEffect(bg) {
-        bg.startDrift()
         onDispose { bg.stopDrift() }
     }
     return bg
