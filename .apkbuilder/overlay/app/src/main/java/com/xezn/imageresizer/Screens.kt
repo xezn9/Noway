@@ -540,6 +540,16 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
+    // صف الاسم المخصص يبقى مركّب لين تخلص حركة الذوبان (وقت اختيار "الاسم الأصلي")، وبعدها يُحذف
+    var nameRowVisible by remember { mutableStateOf(settings.useCustomName) }
+    var nameRowAnimateIn by remember { mutableStateOf(false) }   // true = الصف انولد توه لأن المستخدم اختار الخيار (يكبر من الدائرة)
+    LaunchedEffect(settings.useCustomName) {
+        if (settings.useCustomName && !nameRowVisible) {
+            nameRowAnimateIn = true
+            nameRowVisible = true
+        }
+    }
+
     ScreenColumn(revealBase) { c ->
         Title(ui, "الإعدادات", "خصّص التطبيق كما تريد", Modifier.rise(c))
 
@@ -561,27 +571,27 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 selected = if (settings.useCustomName) 1 else 0,
                 onSelect = { settings.updateUseCustomName(it == 1) },
                 icon = R.drawable.ic_row_text,
-                iconBg = IosColors.Purple,
-                pillMorph = true,
-                pillAccentIndex = 1
+                iconBg = IosColors.Purple
             )
-            if (settings.useCustomName) {
-                // يظهر بانيميشن FadeIn من HyperSpring (حاد تدريجياً)
-                FadeIn(0) {
-                    Column {
-                        IosDivider(ui)
-                        IosFieldRow(
-                            ui = ui,
-                            title = "الاسم المخصص",
-                            value = settings.customName,
-                            placeholder = "اكتب الاسم",
-                            keyboardType = KeyboardType.Text,
-                            icon = R.drawable.ic_row_text,
-                            iconBg = IosColors.Purple,
-                            onChange = { settings.updateCustomName(it) }
-                        )
+            // صف "الاسم المخصص": الخانة هي الزر (pill) وتتحرك بانيميشن AttachMicPill (PillFieldRow.kt):
+            // عند اختيار "اسم مخصص" تكبر الخانة من دائرة صغيرة بلون التطبيق، وعند "الاسم الأصلي" تذوب راجعة لدائرة ثم يُحذف الصف.
+            if (nameRowVisible) {
+                FadeIn(0) { IosDivider(ui) }
+                IosPillFieldRow(
+                    ui = ui,
+                    title = "الاسم المخصص",
+                    value = settings.customName,
+                    onChange = { settings.updateCustomName(it) },
+                    placeholder = "اكتب الاسم",
+                    icon = R.drawable.ic_row_text,
+                    iconBg = IosColors.Purple,
+                    shown = settings.useCustomName,
+                    animateFirst = nameRowAnimateIn,
+                    onExited = {
+                        nameRowVisible = false
+                        nameRowAnimateIn = false
                     }
-                }
+                )
             }
         }
 
