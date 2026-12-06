@@ -85,6 +85,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -227,6 +231,10 @@ private const val FRAMES = 238
 private const val FPS = 60f
 private const val VIDEO_DUR = 3.9666667f
 private const val A_SCROLL = 2.4f      // طول مشهد الفيديو بعدد الشاشات
+/** سرعة التشغيل التلقائي للحركة: 1 = سرعة الفيديو الأصلية (~4 ثواني)، 0.7 أبطأ، 1.5 أسرع */
+private const val AUTO_SPEED = 1f
+/** أول ما السحب يدخل المشهد بهالمقدار (من 0 إلى 1) تبدأ الحركة تكمل لحالها */
+private const val AUTO_TRIGGER = .004f
 private const val R2D = (PI / 180.0).toFloat()
 
 /* ---------------- حالة مشتركة ---------------- */
@@ -248,6 +256,8 @@ private class KvClock {
     var frame by mutableIntStateOf(0)         // رقم إطار الفيديو الحالي
     var settled by mutableStateOf(false)
     var speed by mutableIntStateOf(0)
+    /** 0 = السحب بيد المستخدم، 1 = الحركة تكمل للأمام تلقائياً، -1 = ترجع للخلف تلقائياً */
+    var auto = 0
 }
 
 /* ---------------- تحريك بالوقت ---------------- */
@@ -361,6 +371,16 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
             val env = remember(vwDp, vhDp, d, scroll) { Env(scroll, d, vwDp, vhDp) }
             val clock = remember { KvClock() }
             val frames = remember { FrameCache(ctx.applicationContext) }
+            // أثناء التشغيل التلقائي نمنع سحب المستخدم (واللمسة السريعة) حتى تكمل الحركة لحالها
+            val autoBlock = remember(clock) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                        if (clock.auto != 0) Offset(0f, available.y) else Offset.Zero
+
+                    override suspend fun onPreFling(available: Velocity): Velocity =
+                        if (clock.auto != 0) Velocity(0f, available.y) else Velocity.Zero
+                }
+            }
             val scope = rememberCoroutineScope()
             val statusTopDp = WindowInsets.statusBars.getTop(density) / d
             val navBottomDp = WindowInsets.navigationBars.getBottom(density) / d
@@ -369,26 +389,55 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
             var heroPx by remember { mutableFloatStateOf(0f) }
             LaunchedEffect(heroPx, env) { env.wrapH = max(1.65f * env.vhPx, heroPx + .12f * env.vhPx) }
 
-            // ساعة الإطارات: الوقت للكرة، تنعيم الفيديو، السرعة
+            // ساعة الإطارات: الوقت للكرة، تنعيم الفيديو، السرعة + التشغيل التلقائي للمشهد
             LaunchedEffect(env) {
                 var last = 0L
                 var cur = 0f
+                var prog = 0f
+                var ramp = 0f
                 var lastY = env.scroll.value.toFloat()
                 var speed = 0f
+                val maxT = VIDEO_DUR - 1f / 120f
                 while (true) {
                     withFrameNanos { now ->
                         val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceIn(0.001f, .05f)
                         last = now
                         clock.t += dt
-                        val y = env.scroll.value.toFloat()
-                        val q = clamp01((y - env.trackTop) / (A_SCROLL * env.vhPx))
-                        val target = q * (VIDEO_DUR - 1f / 120f)
-                        val k = 1f - (1f - .2f).pow(dt * 60f)
-                        cur += (target - cur) * k
+                        val zone = A_SCROLL * env.vhPx
+                        var y = env.scroll.value.toFloat()
+                        var q = clamp01((y - env.trackTop) / zone)
+
+                        // أول ما المستخدم يدخل مشهد العربة (نازل أو طالع) نبدأ التشغيل التلقائي
+                        if (clock.auto == 0 && env.trackTop < 1e8f) {
+                            val dy = y - lastY
+                            if (q > AUTO_TRIGGER && q < 1f - AUTO_TRIGGER) {
+                                if (dy > .5f) { clock.auto = 1; prog = q; ramp = 0f }
+                                else if (dy < -.5f) { clock.auto = -1; prog = q; ramp = 0f }
+                            }
+                        }
+
+                        if (clock.auto != 0) {
+                            // الحركة تمشي لحالها بسرعة ثابتة (مع بداية ناعمة) والاسكرول يتبعها
+                            ramp = min(1f, ramp + dt / .3f)
+                            val sm = ramp * ramp * (3f - 2f * ramp)
+                            prog += clock.auto * dt * AUTO_SPEED * (.25f + .75f * sm) / VIDEO_DUR
+                            val done = (clock.auto > 0 && prog >= 1f) || (clock.auto < 0 && prog <= 0f)
+                            prog = clamp01(prog)
+                            env.scroll.dispatchRawDelta(env.trackTop + prog * zone - env.scroll.value)
+                            cur = prog * maxT
+                            q = prog
+                            if (done) clock.auto = 0
+                        } else {
+                            val target = q * maxT
+                            val k = 1f - (1f - .2f).pow(dt * 60f)
+                            cur += (target - cur) * k
+                        }
+
                         val idx = (cur * FPS + .5f).toInt().coerceIn(0, FRAMES - 1)
                         if (idx != clock.frame) clock.frame = idx
                         val st = q >= .94f
                         if (st != clock.settled) clock.settled = st
+                        y = env.scroll.value.toFloat()
                         val inst = kotlin.math.abs(y - lastY) / env.d / dt / 32f
                         speed += (inst - speed) * .1f
                         lastY = y
@@ -410,6 +459,7 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .nestedScroll(autoBlock)
                     .onGloballyPositioned { env.rootTop = it.positionInRoot().y }
             ) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
@@ -1045,11 +1095,11 @@ private class FrameCache(private val ctx: Context) {
     suspend fun fill(center: Int, dir: Int) = withContext(Dispatchers.IO) {
         val order = ArrayList<Int>()
         order.add(center)
-        for (k in 1..24) {
+        for (k in 1..30) {
             val a = center + dir * k
             val b = center - dir * k
             if (a in 0 until FRAMES) order.add(a)
-            if (k <= 8 && b in 0 until FRAMES) order.add(b)
+            if (k <= 6 && b in 0 until FRAMES) order.add(b)
         }
         for (i in order) {
             ensureActive()
