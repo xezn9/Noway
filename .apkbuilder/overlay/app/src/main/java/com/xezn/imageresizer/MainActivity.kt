@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // بدون هذا النظام يرسم طبقة شبه معتمة تحت شريط التنقل ولا تبقى الواجهة كاملة الشاشة
         window.isNavigationBarContrastEnforced = false
+        // تنزيل إطارات حركة صفحة التواصل (مرة وحدة، ويكمل من وين وقف إذا انقطع)
+        KvFrames.start(applicationContext)
         val settings = SettingsStore(this)
         setContent { App(settings) }
     }

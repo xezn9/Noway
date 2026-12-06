@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -88,6 +89,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -142,7 +145,7 @@ import kotlin.math.sqrt
  * الحسابين: تيليجرام @xezn9 وتيك توك @xezn99 (الأزرار بالهيرو وروابط القسم الثاني وزرّي آخر المشهد).
  *
  * الملفات المطلوبة (موجودة بالمشروع):
- *  - assets/kv/f001..f238.webp  (إطارات الفيديو 1280x720، 60 إطار بالثانية)
+ *  - إطارات الفيديو f001..f238.webp (1280x720، 60 إطار بالثانية): تنزل من GitHub أول ما يفتح التطبيق (شوف KvFrames.kt)
  *  - assets/kv/landdots.txt     (نقاط اليابسة للكرة)
  *  - res/drawable-nodpi/kv_port.webp, kv_poster.webp
  *  - res/font/kv_anton.ttf, kv_archivo.ttf, kv_mono.ttf
@@ -258,6 +261,10 @@ private class KvClock {
     var speed by mutableIntStateOf(0)
     /** 0 = السحب بيد المستخدم، 1 = الحركة تكمل للأمام تلقائياً، -1 = ترجع للخلف تلقائياً */
     var auto = 0
+    /** اتجاه يريده المستخدم بسحبه أثناء التشغيل التلقائي (يعكس الحركة إذا غير الاتجاه الحالي) */
+    var want = 0
+    var pull = 0
+    var pullAcc = 0f
 }
 
 /* ---------------- تحريك بالوقت ---------------- */
@@ -371,11 +378,23 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
             val env = remember(vwDp, vhDp, d, scroll) { Env(scroll, d, vwDp, vhDp) }
             val clock = remember { KvClock() }
             val frames = remember { FrameCache(ctx.applicationContext) }
-            // أثناء التشغيل التلقائي نمنع سحب المستخدم (واللمسة السريعة) حتى تكمل الحركة لحالها
+            // أثناء التشغيل التلقائي: السحب لنفس الاتجاه ما يغير شي، والسحب للاتجاه المعاكس يعكس الحركة
             val autoBlock = remember(clock) {
                 object : NestedScrollConnection {
-                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                        if (clock.auto != 0) Offset(0f, available.y) else Offset.Zero
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (clock.auto == 0) return Offset.Zero
+                        // سحب باتجاه معاكس لحركة العربة => تنعكس الحركة وتتبع اتجاه سحبك
+                        val dir = if (available.y < 0f) 1 else if (available.y > 0f) -1 else 0
+                        if (dir != 0) {
+                            if (dir != clock.pull) { clock.pull = dir; clock.pullAcc = 0f }
+                            clock.pullAcc += kotlin.math.abs(available.y)
+                            if (dir != clock.auto && clock.pullAcc > 14f * d) {
+                                clock.want = dir
+                                clock.pullAcc = 0f
+                            }
+                        }
+                        return Offset(0f, available.y)
+                    }
 
                     override suspend fun onPreFling(available: Velocity): Velocity =
                         if (clock.auto != 0) Velocity(0f, available.y) else Velocity.Zero
@@ -416,6 +435,11 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
                             }
                         }
 
+                        if (clock.auto != 0 && clock.want != 0) {
+                            if (clock.want != clock.auto) { clock.auto = clock.want; ramp = 0f }
+                            clock.want = 0
+                        }
+
                         if (clock.auto != 0) {
                             // الحركة تمشي لحالها بسرعة ثابتة (مع بداية ناعمة) والاسكرول يتبعها
                             ramp = min(1f, ramp + dt / .3f)
@@ -446,8 +470,12 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
                     }
                 }
             }
-            // تحميل الإطارات حول الإطار الحالي
-            LaunchedEffect(frames) {
+            // تأكد أن تنزيل الإطارات شغال (لو خلص من قبل ما يسوي شي)
+            LaunchedEffect(Unit) { KvFrames.start(ctx) }
+            val framesReady = KvFrames.ready
+            // تحميل الإطارات حول الإطار الحالي (بعد ما تنزل الصور)
+            LaunchedEffect(frames, framesReady) {
+                if (!framesReady) return@LaunchedEffect
                 var lastIdx = 0
                 snapshotFlow { clock.frame }.collectLatest { idx ->
                     val dir = if (idx >= lastIdx) 1 else -1
@@ -480,6 +508,11 @@ fun KvContact(revealBase: Int, accent: Color, onOpen: (String) -> Unit) {
                 }
                 // الأفق الأزرق الأبيض اللي ينزل مع الاسكرول (فوق الهيرو بس)
                 KvGlow(env)
+            }
+            // شاشة "جاري تحميل الصفحة" طول ما الصور لسه تنزل
+            val loadA by animateFloatAsState(if (framesReady) 0f else 1f, tween(500), label = "kvload")
+            if (loadA > .001f) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = loadA }) { KvLoading() }
             }
         }
     }
@@ -1078,6 +1111,82 @@ private fun KvNumRow(env: Env, st: KvCopy.Stat, nSize: Float) {
     }
 }
 
+/* ---------------- شاشة تحميل الصفحة ---------------- */
+@Composable
+private fun KvLoading() {
+    val cob = LocalAccent.current
+    val ctx = LocalContext.current
+    val extracting = KvFrames.extracting
+    val offline = KvFrames.offline
+    val total = KvFrames.total
+    val done = KvFrames.downloaded
+    val target = if (extracting) 1f else KvFrames.progress
+    val bar by animateFloatAsState(target, tween(250, easing = LinearEasing), label = "kvbar")
+    val sub = when {
+        extracting -> "جاري تجهيز الصور…"
+        offline -> "تعذر التحميل، تأكد من الإنترنت. سيكمل التحميل تلقائياً من حيث وصل."
+        total <= 0L -> "جاري الاتصال…"
+        else -> String.format(
+            Locale.US, "%d%%  (%.1f / %.1f MB)",
+            (KvFrames.progress * 100f).toInt(), done / 1048576f, total / 1048576f
+        )
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            // نمنع اللمس يوصل للصفحة اللي تحت لين تخلص الصور
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(Modifier.padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(
+                "جاري تحميل الصفحة",
+                style = TextStyle(fontSize = spx(20f), fontWeight = FontWeight.Bold, color = INK, textAlign = TextAlign.Center)
+            )
+            Box(
+                Modifier
+                    .padding(top = 18.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 300.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(HAIR)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(bar.coerceIn(0f, 1f))
+                        .background(cob, RoundedCornerShape(50))
+                )
+            }
+            BasicText(
+                sub,
+                style = TextStyle(fontSize = spx(13f), lineHeight = spx(13f * 1.4f), color = GREY, textAlign = TextAlign.Center),
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            if (offline) {
+                BasicText(
+                    "إعادة المحاولة",
+                    style = TextStyle(
+                        fontSize = spx(13f), fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center
+                    ),
+                    modifier = Modifier
+                        .padding(top = 18.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(cob)
+                        .clickable { KvFrames.retry(ctx) }
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+}
+
 /* ---------------- مشهد الخدمات (الشاحنة + شريط البطاقات) ---------------- */
 private class FrameCache(private val ctx: Context) {
     private val cache = LruCache<Int, Bitmap>(40)
@@ -1113,9 +1222,10 @@ private class FrameCache(private val ctx: Context) {
     }
 
     private fun decode(i: Int): Bitmap? = try {
-        ctx.assets.open("kv/f%03d.webp".format(i + 1)).use { s ->
+        val f = KvFrames.frameFile(ctx, i + 1)
+        if (!f.exists()) null else {
             val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-            BitmapFactory.decodeStream(s, null, o)
+            BitmapFactory.decodeFile(f.path, o)
         }
     } catch (_: Throwable) {
         null

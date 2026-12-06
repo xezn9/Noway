@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- تنزيل إطارات حركة صفحة التواصل من GitHub -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- المستعرض المدمج يقرأ صور الجهاز -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
