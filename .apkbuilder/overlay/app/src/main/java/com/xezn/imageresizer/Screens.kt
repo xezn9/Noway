@@ -8,6 +8,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -156,11 +171,11 @@ private fun Section(
 }
 
 @Composable
-private fun PreviewBox(ui: UiCtx, image: LoadedImage?, ratio: Float, newW: Int = 0, newH: Int = 0) {
+private fun PreviewBox(ui: UiCtx, image: LoadedImage?, ratio: Float, newW: Int = 0, newH: Int = 0, boxHeight: Dp = 300.dp) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(300.dp),
+            .height(boxHeight),
         contentAlignment = Alignment.Center
     ) {
         if (image == null) {
@@ -197,6 +212,282 @@ private fun PreviewBox(ui: UiCtx, image: LoadedImage?, ratio: Float, newW: Int =
 /* ------------------------------------------------------------------ */
 /*  تبويب 1: تحديد الأبعاد                                              */
 /* ------------------------------------------------------------------ */
+/** خانة رقم كبيرة (عرض / طول): أيقونة صغيرة + رقم كبير بالنص + وحدة. الضغط على البطاقة يفتح الكتابة. */
+@Composable
+private fun DimCard(
+    ui: UiCtx,
+    title: String,
+    value: String,
+    icon: Int,
+    iconBg: Color,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) ui.accent else Color.Transparent,
+        animationSpec = tween(220),
+        label = "dimBorder"
+    )
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(ui.cardBg)
+            .border(1.5.dp, borderColor, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { focus.requestFocus() }
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IosIcon(icon, iconBg)
+            Text(title, color = ui.subText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = ui.text,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            ),
+            cursorBrush = SolidColor(ui.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                .onFocusChanged { focused = it.isFocused },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.Center) {
+                    if (value.isEmpty()) {
+                        Text(
+                            "0",
+                            color = ui.subText.copy(alpha = 0.5f),
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+        Text("بكسل", color = ui.subText.copy(alpha = 0.7f), fontSize = 12.sp)
+    }
+}
+
+/** زر القفل الدائري بين العرض والطول (بدل صف المفتاح القديم). */
+@Composable
+private fun RatioLock(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
+    val bg by animateColorAsState(
+        targetValue = if (locked) IosColors.Orange else ui.fieldBg,
+        animationSpec = tween(260),
+        label = "lockBg"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (locked) 1f else 0.9f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        label = "lockScale"
+    )
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggle
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_row_lock),
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+            colorFilter = ColorFilter.tint(if (locked) Color.White else ui.subText)
+        )
+    }
+}
+
+/** شريحة نسبة سريعة (25% / 50% ...). */
+@Composable
+private fun ScaleChip(ui: UiCtx, label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) ui.accent else ui.cardBg,
+        animationSpec = tween(220),
+        label = "chipBg"
+    )
+    Box(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.White else ui.text,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+/** بطاقة المعاينة: المعاينة نفسها هي زر اختيار الصورة، وتحتها شريط الأصلي ← الجديد. */
+@Composable
+private fun DimPreviewCard(
+    ui: UiCtx,
+    image: LoadedImage?,
+    ratio: Float,
+    w: Int,
+    h: Int,
+    busy: Boolean,
+    onPick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(30.dp))
+            .background(ui.cardBg)
+    ) {
+        if (image == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = !busy,
+                        onClick = onPick
+                    ),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(ui.accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_row_photo),
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        colorFilter = ColorFilter.tint(ui.accent)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    if (busy) "جارٍ التحميل..." else "اضغط لاختيار صورة",
+                    color = ui.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("لم يتم اختيار صورة بعد", color = ui.subText, fontSize = 13.sp)
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().padding(14.dp)) {
+                PreviewBox(ui, image, ratio, w, h, boxHeight = 260.dp)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .clip(CircleShape)
+                        .background(ui.fieldBg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = !busy,
+                            onClick = onPick
+                        )
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        if (busy) "جارٍ التحميل..." else "تغيير الصورة",
+                        color = ui.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(0.5.dp)
+                    .background(ui.dividerColor)
+            )
+            // شريط الأصلي ← الجديد
+            val hasNew = w > 0 && h > 0
+            val sx = if (hasNew) w.toFloat() / image.origW else 1f
+            val sy = if (hasNew) h.toFloat() / image.origH else 1f
+            val badge = when {
+                !hasNew -> "-"
+                w == image.origW && h == image.origH -> "كما هي"
+                kotlin.math.abs(sx - sy) < 0.02f -> "${(sx * 100f).roundToInt()}%"
+                sx <= 1f && sy <= 1f -> "تصغير"
+                sx >= 1f && sy >= 1f -> "تكبير"
+                else -> "تغيير"
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("الأصلية", color = ui.subText, fontSize = 12.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text("${image.origW} × ${image.origH}", color = ui.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ui.accent.copy(alpha = 0.18f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(badge, color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("الجديدة", color = ui.subText, fontSize = 12.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "${if (w > 0) w else "-"} × ${if (h > 0) h else "-"}",
+                        color = ui.accent,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
@@ -228,6 +519,10 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPicked(uri)
     }
+    val openPicker: () -> Unit = {
+        if (gallery != null) gallery.open { onPicked(it) }
+        else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     val w = wText.toIntOrNull() ?: 0
     val h = hText.toIntOrNull() ?: 0
@@ -238,80 +533,104 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     ScreenColumn(revealBase) { c ->
         Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
 
-        Section(c, ui) {
-            Column(
+        DimPreviewCard(
+            ui = ui,
+            image = current,
+            ratio = ratio,
+            w = w,
+            h = h,
+            busy = busy,
+            onPick = openPicker,
+            modifier = Modifier.rise(c)
+        )
+
+        // العرض | قفل النسبة | الطول
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .rise(c),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DimCard(
+                    ui = ui,
+                    title = "العرض",
+                    value = wText,
+                    icon = R.drawable.ic_row_width,
+                    iconBg = IosColors.Indigo,
+                    modifier = Modifier.weight(1f),
+                    onChange = { v ->
+                        val d = v.filter { it.isDigit() }.take(5)
+                        wText = d
+                        val img = image
+                        val num = d.toIntOrNull()
+                        if (lockRatio && img != null && num != null) {
+                            hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
+                        }
+                    }
+                )
+                RatioLock(ui, lockRatio) { lockRatio = !lockRatio }
+                DimCard(
+                    ui = ui,
+                    title = "الطول",
+                    value = hText,
+                    icon = R.drawable.ic_row_height,
+                    iconBg = IosColors.Purple,
+                    modifier = Modifier.weight(1f),
+                    onChange = { v ->
+                        val d = v.filter { it.isDigit() }.take(5)
+                        hText = d
+                        val img = image
+                        val num = d.toIntOrNull()
+                        if (lockRatio && img != null && num != null) {
+                            wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
+                        }
+                    }
+                )
+            }
+            IosFooter(
+                ui,
+                if (lockRatio) "الأبعاد بالبكسل. النسبة مقفلة: تغيير قياس يعدّل الثاني تلقائياً."
+                else "الأبعاد بالبكسل. النسبة حرة: كل قياس يتغير لوحده."
+            )
+        }
+
+        // نسب سريعة
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .rise(c),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "تحجيم سريع",
+                color = ui.subText,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PreviewBox(ui, current, ratio, w, h)
-                if (current != null) {
-                    Text(
-                        text = "الأصلية: ${current.origW} × ${current.origH}   |   الجديدة: ${if (w > 0) w else "-"} × ${if (h > 0) h else "-"}",
-                        color = ui.subText,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        GlassButton(
-            text = if (busy) "جارٍ التحميل..." else if (current == null) "اختيار صورة" else "تغيير الصورة",
-            ui = ui,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            if (gallery != null) gallery.open { onPicked(it) }
-            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-
-        Section(c, ui, footer = "الأبعاد بالبكسل. مع الحفاظ على النسبة يتغير القياس الثاني تلقائياً.") {
-            IosFieldRow(
-                ui = ui,
-                title = "العرض",
-                value = wText,
-                placeholder = "0",
-                icon = R.drawable.ic_row_width,
-                iconBg = IosColors.Indigo,
-                onChange = { v ->
-                    val d = v.filter { it.isDigit() }.take(5)
-                    wText = d
-                    val img = image
-                    val num = d.toIntOrNull()
-                    if (lockRatio && img != null && num != null) {
-                        hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
+                fun scaled(orig: Int, p: Int): Int =
+                    max(1, (orig * p / 100.0).roundToInt()).coerceAtMost(99999)
+                listOf(25, 50, 75, 100, 150, 200).forEach { p ->
+                    val img = current
+                    val selected = img != null && w > 0 && h > 0 &&
+                        w == scaled(img.origW, p) && h == scaled(img.origH, p)
+                    ScaleChip(ui, "$p%", selected, enabled = img != null) {
+                        if (img != null) {
+                            wText = scaled(img.origW, p).toString()
+                            hText = scaled(img.origH, p).toString()
+                        }
                     }
                 }
-            )
-            IosDivider(ui)
-            IosFieldRow(
-                ui = ui,
-                title = "الطول",
-                value = hText,
-                placeholder = "0",
-                icon = R.drawable.ic_row_height,
-                iconBg = IosColors.Purple,
-                onChange = { v ->
-                    val d = v.filter { it.isDigit() }.take(5)
-                    hText = d
-                    val img = image
-                    val num = d.toIntOrNull()
-                    if (lockRatio && img != null && num != null) {
-                        wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
-                    }
-                }
-            )
-            IosDivider(ui)
-            IosRow(ui, "الحفاظ على النسبة", icon = R.drawable.ic_row_lock, iconBg = IosColors.Orange) {
-                LiquidToggle(
-                    selected = { lockRatio },
-                    onSelect = { lockRatio = it },
-                    backdrop = ui.backdrop,
-                    dark = ui.dark
-                )
             }
         }
 
