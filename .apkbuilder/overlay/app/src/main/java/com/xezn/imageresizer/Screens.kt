@@ -7,12 +7,18 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +38,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +57,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -194,6 +207,196 @@ private fun PreviewBox(ui: UiCtx, image: LoadedImage?, ratio: Float, newW: Int =
     }
 }
 
+/** بطاقة المعاينة الكبيرة: نفسها زر اختيار الصورة (ما بقى فيه زر منفصل). */
+@Composable
+private fun PickPreviewCard(
+    ui: UiCtx,
+    image: LoadedImage?,
+    ratio: Float,
+    newW: Int,
+    newH: Int,
+    busy: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "pickCardScale"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = press; scaleY = press }
+            .clip(RoundedCornerShape(36.dp))
+            .background(ui.cardBg)
+            .clickable(interactionSource = interaction, indication = null, enabled = !busy, onClick = onClick)
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (image == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(248.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(ui.accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_row_photo),
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        colorFilter = ColorFilter.tint(ui.accent)
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    if (busy) "جارٍ التحميل..." else "اضغط لاختيار صورة",
+                    color = ui.text,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("لم يتم اختيار صورة بعد", color = ui.subText, fontSize = 15.sp)
+            }
+        } else {
+            PreviewBox(ui, image, ratio, newW, newH)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "الأصلية: ${image.origW} × ${image.origH}   |   الجديدة: ${if (newW > 0) newW else "-"} × ${if (newH > 0) newH else "-"}",
+                color = ui.subText,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (busy) "جارٍ التحميل..." else "اضغط لتغيير الصورة",
+                color = ui.accent,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** بطاقة قياس واحدة (العرض أو الطول): أيقونة + عنوان، رقم كبير بالنص، و"بكسل" تحته. */
+@Composable
+private fun DimensionCard(
+    ui: UiCtx,
+    title: String,
+    icon: Int,
+    iconBg: Color,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focus = remember { FocusRequester() }
+    // الرقم يصغر شوي كل ما زادت خاناته عشان يضل داخل البطاقة
+    val numSize = when {
+        value.length <= 3 -> 52.sp
+        value.length == 4 -> 42.sp
+        else -> 34.sp
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(32.dp))
+            .background(ui.cardBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { focus.requestFocus() }
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(title, color = ui.subText, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(8.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = ui.text,
+                fontSize = numSize,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            ),
+            cursorBrush = SolidColor(ui.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (value.isEmpty()) {
+                        Text(
+                            "0",
+                            color = ui.subText.copy(alpha = 0.6f),
+                            fontSize = numSize,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+        Spacer(Modifier.height(2.dp))
+        Text("بكسل", color = ui.subText, fontSize = 15.sp)
+    }
+}
+
+/** الدائرة البرتقالية اللي بين البطاقتين: قفل/فتح النسبة. */
+@Composable
+private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+        label = "lockScale"
+    )
+    val bg by animateColorAsState(if (locked) IosColors.Orange else ui.cardBg, label = "lockBg")
+    Box(
+        modifier = Modifier
+            .size(50.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, if (locked) Color.Transparent else ui.dividerColor, CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(if (locked) R.drawable.ic_row_lock else R.drawable.ic_row_unlock),
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            colorFilter = if (locked) null else ColorFilter.tint(ui.subText)
+        )
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /*  تبويب 1: تحديد الأبعاد                                              */
 /* ------------------------------------------------------------------ */
@@ -243,81 +446,65 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     ScreenColumn(revealBase) { c ->
         Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
 
-        Section(c, ui) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                PreviewBox(ui, current, ratio, w, h)
-                if (current != null) {
-                    Text(
-                        text = "الأصلية: ${current.origW} × ${current.origH}   |   الجديدة: ${if (w > 0) w else "-"} × ${if (h > 0) h else "-"}",
-                        color = ui.subText,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        // بطاقة المعاينة = زر اختيار الصورة
+        Box(Modifier.fillMaxWidth().rise(c)) {
+            PickPreviewCard(ui, current, ratio, w, h, busy) {
+                if (gallery != null) gallery.open { onPicked(it) }
+                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
         }
 
-        GlassButton(
-            text = if (busy) "جارٍ التحميل..." else if (current == null) "اختيار صورة" else "تغيير الصورة",
-            ui = ui,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().rise(c)
+        // العرض | قفل النسبة | الطول
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .rise(c),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (gallery != null) gallery.open { onPicked(it) }
-            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-
-        Section(c, ui, footer = "الأبعاد بالبكسل. مع الحفاظ على النسبة يتغير القياس الثاني تلقائياً.") {
-            IosFieldRow(
-                ui = ui,
-                title = "العرض",
-                value = wText,
-                placeholder = "0",
-                icon = R.drawable.ic_row_width,
-                iconBg = IosColors.Indigo,
-                onChange = { v ->
-                    val d = v.filter { it.isDigit() }.take(5)
-                    wText = d
-                    val img = image
-                    val num = d.toIntOrNull()
-                    if (lockRatio && img != null && num != null) {
-                        hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
-                    }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                DimensionCard(
+                    ui = ui,
+                    title = "العرض",
+                    icon = R.drawable.ic_row_width,
+                    iconBg = IosColors.Indigo,
+                    value = wText,
+                    onChange = { v ->
+                        val d = v.filter { it.isDigit() }.take(5)
+                        wText = d
+                        val img = image
+                        val num = d.toIntOrNull()
+                        if (lockRatio && img != null && num != null) {
+                            hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Box(Modifier.width(72.dp), contentAlignment = Alignment.Center) {
+                    RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio }
                 }
-            )
-            IosDivider(ui)
-            IosFieldRow(
-                ui = ui,
-                title = "الطول",
-                value = hText,
-                placeholder = "0",
-                icon = R.drawable.ic_row_height,
-                iconBg = IosColors.Purple,
-                onChange = { v ->
-                    val d = v.filter { it.isDigit() }.take(5)
-                    hText = d
-                    val img = image
-                    val num = d.toIntOrNull()
-                    if (lockRatio && img != null && num != null) {
-                        wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
-                    }
-                }
-            )
-            IosDivider(ui)
-            IosRow(ui, "الحفاظ على النسبة", icon = R.drawable.ic_row_lock, iconBg = IosColors.Orange) {
-                LiquidToggle(
-                    selected = { lockRatio },
-                    onSelect = { lockRatio = it },
-                    backdrop = ui.backdrop,
-                    dark = ui.dark
+                DimensionCard(
+                    ui = ui,
+                    title = "الطول",
+                    icon = R.drawable.ic_row_height,
+                    iconBg = IosColors.Purple,
+                    value = hText,
+                    onChange = { v ->
+                        val d = v.filter { it.isDigit() }.take(5)
+                        hText = d
+                        val img = image
+                        val num = d.toIntOrNull()
+                        if (lockRatio && img != null && num != null) {
+                            wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
                 )
             }
+            IosFooter(
+                ui,
+                if (lockRatio) "الأبعاد بالبكسل. النسبة مقفلة: تغيير قياس يعدّل الثاني تلقائياً."
+                else "الأبعاد بالبكسل. النسبة غير مقفلة: كل قياس مستقل عن الثاني."
+            )
         }
 
         // عجلة التحجيم السريع (من FeatureWheel في HyperSpring)
