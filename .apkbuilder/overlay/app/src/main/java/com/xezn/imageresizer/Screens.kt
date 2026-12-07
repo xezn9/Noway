@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -301,12 +302,7 @@ private fun DimensionCard(
     modifier: Modifier = Modifier
 ) {
     val focus = remember { FocusRequester() }
-    // الرقم يصغر شوي كل ما زادت خاناته عشان يضل داخل البطاقة
-    val numSize = when {
-        value.length <= 3 -> 52.sp
-        value.length == 4 -> 42.sp
-        else -> 34.sp
-    }
+    val fontScale = LocalDensity.current.fontScale
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(32.dp))
@@ -315,55 +311,69 @@ private fun DimensionCard(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { focus.requestFocus() }
-            .padding(16.dp),
+            .padding(horizontal = 14.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // الأيقونة + العنوان: العنوان سطر واحد دايماً (ما ينكسر "العر / ض")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
-                Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(26.dp))
+                Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
             }
-            Spacer(Modifier.width(10.dp))
-            Text(title, color = ui.subText, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                title,
+                color = ui.subText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f)
+            )
         }
         Spacer(Modifier.height(8.dp))
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
-            textStyle = TextStyle(
-                color = ui.text,
-                fontSize = numSize,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            ),
-            cursorBrush = SolidColor(ui.accent),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focus),
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (value.isEmpty()) {
-                        Text(
-                            "0",
-                            color = ui.subText.copy(alpha = 0.6f),
-                            fontSize = numSize,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
+        // الرقم: حجمه يُحسب من عرض البطاقة الفعلي وعدد خاناته، فما يطلع برا البطاقة أبداً
+        // (قبل: أحجام ثابتة 52/42/34sp كانت أكبر من العرض المتاح، فالرقم ينقص/يختفي داخل الخانة)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val digits = max(value.length, 3)
+            val numSize = ((maxWidth.value / (digits * 0.66f)) / fontScale).coerceIn(20f, 48f).sp
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = ui.text,
+                    fontSize = numSize,
+                    fontWeight = FontWeight.Bold
+                ),
+                cursorBrush = SolidColor(ui.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus),
+                decorationBox = { inner ->
+                    // التوسيط يصير من الـ Box (مو من textAlign) عشان يشتغل صح مع RTL
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        if (value.isEmpty()) {
+                            Text(
+                                "0",
+                                color = ui.subText.copy(alpha = 0.6f),
+                                fontSize = numSize,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        inner()
                     }
-                    inner()
                 }
-            }
-        )
+            )
+        }
         Spacer(Modifier.height(2.dp))
-        Text("بكسل", color = ui.subText, fontSize = 15.sp)
+        Text("بكسل", color = ui.subText, fontSize = 15.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -380,7 +390,7 @@ private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
     val bg by animateColorAsState(if (locked) IosColors.Orange else ui.cardBg, label = "lockBg")
     Box(
         modifier = Modifier
-            .size(50.dp)
+            .size(44.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(bg)
@@ -479,7 +489,7 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     },
                     modifier = Modifier.weight(1f)
                 )
-                Box(Modifier.width(72.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
                     RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio }
                 }
                 DimensionCard(
