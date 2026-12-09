@@ -13,6 +13,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -70,15 +72,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /*
- * LiquidMenuMorph.kt (نسخة المشروع)
+ * LiquidMenuMorph.kt (نسخة المشروع - المطوّرة: ضغط متكرر قابل للمقاطعة)
  * ------------------------------------------------------------------
- * الجزء الأول (من "Timeline constants" إلى gooEffect) هو نفس ملف LiquidMenuMorph.kt الأصلي
- * حرفياً بدون أي تعديل في الأرقام أو المنحنيات أو الـ goo (الشي الوحيد: Phase صار internal).
+ * الجزء الأول (من "Timeline constants" إلى gooEffect) هو نفس ملف LiquidMenuMorph.kt المطوّر حرفياً بدون أي
+ * تعديل في الأرقام أو المنحنيات أو الـ goo (الفرق الوحيد: Phase/Frame/Residual/Ghost صارت internal،
+ * وحافة الزجاج بعد الدمج تبقى مخفية لأن النص ما عنده حافة وهو مغلق).
+ * الانيميشن المطوّر: الضغط في أي لحظة يقلب الحركة من نفس النقطة (فتح <-> إغلاق) بدون قفزة
+ * (residual يذوب بـ 50ms) والبرعم يذوب 60ms لما يرجع الفتح.
  * الجزء الثاني (Adapter) يربطه بالنص/القائمة داخل التطبيق.
  */
 
@@ -91,6 +97,13 @@ private const val CLOSE_T = 0.60f  // close start -> pill settled
 private const val REF_W = 1080f
 private const val CARD_W = 750f
 private const val CARD_H = 1293f
+
+// re-tap tuning (من الملف المطوّر)
+private const val TAU = 0.05f             // residual decay (s)
+private const val GHOST_T = 0.06f         // close -> open: the pill bud fades out in this time (s)
+private const val END_FADE = 0.05f        // closing: the residual fades out before the body is removed (s)
+private const val MIN_REVERSE_T = 0.118f  // opening: earlier than this the pill is still being pressed
+private const val BODY_GONE_T = 0.283f    // closing: the body is removed at this time
 
 private val BodyColor = Color(0xFF1F1F1F)
 private val Yellow = Color(0xFFE2AD08)
@@ -288,20 +301,32 @@ private val CLOSE_PILL_CONTENT = Track(
 
 internal enum class Phase { Closed, Opening, Open, Closing }
 
-private class Frame(
-    val body: FloatArray?,      // l, t, r, b (reference px)
-    val bodyR: Float,
-    val bodyGray: Float,        // body colour 0..255 (the pressed pill is brighter while it morphs into the droplet)
-    val pill: FloatArray?,      // l, t, r, b  (also the anchor of the pill icons)
-    val pillShape: Boolean,     // draw the pill rect itself? (false while it is morphing as the body)
-    val pillGray: Float,
-    val pillContent: Float,
-    val pillAlpha: Float,
-    val iconFixed: Boolean,     // closing: icons keep a FIXED x / size (like the original) and only follow the pill's y
-    val menu: FloatArray?,      // sigma, alpha, scale
-    val goo: Boolean,
-    val rim: Float,
+internal class Frame(
+    var body: FloatArray?,      // l, t, r, b (reference px)
+    var bodyR: Float,
+    var bodyGray: Float,        // body colour 0..255 (the pressed pill is brighter while it morphs into the droplet)
+    var pill: FloatArray?,      // l, t, r, b  (also the anchor of the pill icons)
+    var pillShape: Boolean,     // draw the pill rect itself? (false while it is morphing as the body)
+    var pillGray: Float,
+    var pillContent: Float,
+    var pillAlpha: Float,
+    var iconFixed: Boolean,     // closing: icons keep a FIXED x / size (like the original) and only follow the pill's y
+    var menu: FloatArray?,      // sigma, alpha, scale
+    var goo: Boolean,
+    var rim: Float,
 )
+
+/** What the user saw at the instant of a re-tap minus the first frame of the new motion; it decays. */
+internal class Residual(
+    val v: FloatArray,   // l, t, r, b, radius, sigma, alpha, scale, rim
+    val start: Float,    // clock value of the new motion when it started
+)
+
+/** The pill bud that was on screen when a closing card is turned back into an opening one. */
+internal class Ghost(val rect: FloatArray, val content: Float, val alpha: Float, val start: Float)
+
+private val DEF_CLOSE_CONTENT = floatArrayOf(18f, 0f, 0.92f)
+private val DEF_OPEN_CONTENT = floatArrayOf(28f, 0f, 1.10f)
 
 private fun smooth01(x: Float): Float {
     val c = x.coerceIn(0f, 1f)
@@ -310,7 +335,7 @@ private fun smooth01(x: Float): Float {
 
 private fun clampR(r: Float, b: FloatArray) = min(r, min(b[2] - b[0], b[3] - b[1]) / 2f)
 
-private fun frameFor(phase: Phase, t: Float): Frame = when (phase) {
+internal fun frameFor(phase: Phase, t: Float): Frame = when (phase) {
     Phase.Closed -> Frame(null, 0f, 31f, REST_PILL, true, 31f, 1f, 1f, false, null, false, 1f)
 
     Phase.Open -> Frame(FINAL_BODY, 94f, 31f, null, false, 31f, 0f, 0f, false, floatArrayOf(0f, 1f, 1f), false, 1f)
@@ -363,6 +388,84 @@ private fun frameFor(phase: Phase, t: Float): Frame = when (phase) {
             rim = rim,
         )
     }
+}
+
+/** Time on [track] in [lo, hi] whose card bounds are closest to [target] (l, t, r, b). */
+private fun bestMatch(track: Track, lo: Float, hi: Float, target: FloatArray): Float {
+    var best = lo
+    var bestD = Float.MAX_VALUE
+    var t = lo
+    while (t <= hi) {
+        val b = track.eval(t)
+        var d = 0f
+        for (i in 0..3) {
+            val e = b[i] - target[i]
+            d += e * e
+        }
+        if (d < bestD) {
+            bestD = d
+            best = t
+        }
+        t += 0.002f
+    }
+    return best
+}
+
+internal fun makeResidual(now: Frame, newPhase: Phase, t0: Float): Residual {
+    val base = frameFor(newPhase, t0)
+    val nb = now.body ?: floatArrayOf(0f, 0f, 0f, 0f)
+    val bb = base.body ?: nb
+    val closing = newPhase == Phase.Closing
+    val bm = base.menu ?: (if (closing) DEF_CLOSE_CONTENT else DEF_OPEN_CONTENT)
+    val nm = now.menu ?: (if (closing) DEF_OPEN_CONTENT else DEF_CLOSE_CONTENT)
+    return Residual(
+        floatArrayOf(
+            nb[0] - bb[0], nb[1] - bb[1], nb[2] - bb[2], nb[3] - bb[3],
+            now.bodyR - base.bodyR,
+            nm[0] - bm[0], nm[1] - bm[1], nm[2] - bm[2],
+            now.rim - base.rim,
+        ),
+        t0,
+    )
+}
+
+/** Adds the decaying residual (re-tap continuity) and the fading pill bud to [fr]. */
+internal fun applyOverlay(fr: Frame, phase: Phase, t: Float, res: Residual?, ghost: Ghost?) {
+    if (res != null && (phase == Phase.Opening || phase == Phase.Closing)) {
+        val end = if (phase == Phase.Closing) smooth01((BODY_GONE_T - t) / END_FADE) else 1f
+        val k = exp(-(t - res.start).coerceAtLeast(0f) / TAU) * end
+        val r = res.v
+        fr.body?.let { b ->
+            val nb = FloatArray(4) { b[it] + r[it] * k }
+            fr.body = nb
+            fr.bodyR = clampR(fr.bodyR + r[4] * k, nb)
+        }
+        val base = fr.menu ?: (if (phase == Phase.Closing) DEF_CLOSE_CONTENT else DEF_OPEN_CONTENT)
+        val sigma = (base[0] + r[5] * k).coerceAtLeast(0f)
+        val alpha = (base[1] + r[6] * k).coerceIn(0f, 1f)
+        val scale = base[2] + r[7] * k
+        fr.menu = if (alpha > 0.003f && fr.body != null) floatArrayOf(sigma, alpha, scale) else null
+        fr.rim = (fr.rim + r[8] * k).coerceIn(0f, 1f)
+    }
+    if (ghost != null && phase == Phase.Opening) {
+        val g = ((t - ghost.start) / GHOST_T).coerceIn(0f, 1f)
+        if (g < 1f) {
+            fr.pill = ghost.rect
+            fr.pillShape = true
+            fr.pillGray = 31f
+            fr.pillAlpha = ghost.alpha * (1f - g)
+            fr.pillContent = ghost.content * (1f - g)
+            fr.iconFixed = true
+            fr.goo = true
+        }
+    }
+}
+
+/** Strength (1 -> 0) of the decaying re-tap residual at clock time [t] (same formula as applyOverlay). */
+internal fun residualK(phase: Phase, t: Float, res: Residual?): Float {
+    if (res == null || (phase != Phase.Opening && phase != Phase.Closing)) return 0f
+    val end = if (phase == Phase.Closing) smooth01((BODY_GONE_T - t) / END_FADE) else 1f
+    return exp(-(t - res.start).coerceAtLeast(0f) / TAU) * end
 }
 
 /**
@@ -484,19 +587,23 @@ class LiquidMenuRequest(
  */
 private const val TIME_SCALE = 1.5f
 
-/** لقطة لحظة الضغطة برا القائمة وقت الفتح: من وين يبدأ الإغلاق وكيف يكمل بدون قفزة. */
-internal class Interrupt(
-    val startT: Float,        // وقت الإغلاق (CLOSE_*) اللي حجمه يطابق الجسم لحظة الضغطة
-    val body: FloatArray,     // جسم القائمة لحظة الضغطة (l,t,r,b بإحداثيات الفيديو)
-    val rawR: Float,          // نصف القطر لحظة الضغطة
-    val itemP: FloatArray,    // تقدم ظهور كل خيار لحظة الضغطة (Hyper Emerge)
-)
+/** الخيارات الظاهرة وقت قلب الإغلاق إلى فتح: تبدأ من شفافيتها الحالية وتذوب باتجاه حركة الظهور العادية. */
+internal class ItemCarry(val c: Float, val start: Float)
 
 class LiquidMenuState(private val scope: CoroutineScope) {
     internal val clock = Animatable(0f)
     internal var phase by mutableStateOf(Phase.Closed)
     internal var request by mutableStateOf<LiquidMenuRequest?>(null)
-    internal var interrupt by mutableStateOf<Interrupt?>(null)
+
+    // ضغط متكرر (من الملف المطوّر)
+    internal var residual by mutableStateOf<Residual?>(null)
+    internal var ghost by mutableStateOf<Ghost?>(null)
+    /** فتح -> إغلاق: تقدم ظهور كل خيار لحظة الضغطة (يبقى ثابت أثناء الإغلاق). */
+    internal var frozenItems by mutableStateOf<FloatArray?>(null)
+    /** إغلاق -> فتح: الخيارات ما تقفز، تكمل من شفافيتها الحالية. */
+    internal var itemCarry by mutableStateOf<ItemCarry?>(null)
+    /** وقت الإغلاق اللي بدأت منه حركة مقلوبة من الفتح (البرعم يطلع بنعومة بعده). */
+    internal var fadeFrom by mutableStateOf<Float?>(null)
     private var job: Job? = null
 
     /** مفتاح الصف اللي قائمته شغالة الحين (الصف يخفي نصه الحقيقي وقت الحركة). */
@@ -509,65 +616,93 @@ class LiquidMenuState(private val scope: CoroutineScope) {
      */
     internal var overlayDrawn by mutableStateOf(false)
 
+    /** تقدم ظهور الخيار i (مع الحمل من قلب الإغلاق إلى فتح). */
+    internal fun itemP(t: Float, i: Int, n: Int): Float {
+        val p = emergeP(t, i, n)
+        val c = itemCarry ?: return p
+        return max(p, c.c * exp(-(t - c.start).coerceAtLeast(0f) / TAU))
+    }
+
+    /** الفريم الظاهر الحين (المسار + residual الضغط المتكرر + البرعم). */
+    private fun currentFrame(): Frame {
+        val f = frameFor(phase, clock.value)
+        applyOverlay(f, phase, clock.value, residual, ghost)
+        return f
+    }
+
     fun open(r: LiquidMenuRequest) {
         if (phase != Phase.Closed) return
         overlayDrawn = false
         request = r
-        play(true)
+        start(Phase.Opening, 0f, null, null, null, null, null)
     }
 
-    /** إغلاق: من الوضع المفتوح عادي، ولو انضغط برا وقت الفتح يقلب الحركة لإغلاق من نفس اللحظة. */
+    /** إغلاق (رجوع / اختيار خيار): من الوضع المفتوح عادي، ولو انضغط وقت الفتح يقلب الحركة من نفس اللحظة. */
     fun close() {
+        if (phase == Phase.Open || phase == Phase.Opening) tap(true)
+    }
+
+    /**
+     * ضغطة وحدة، تشتغل بكل الحالات حتى وسط الانيميشن (نفس منطق الملف المطوّر).
+     * [onPill]: الضغطة على النص/الزر نفسه (مطلوبة بس وقت الإغلاق؛ وقت الفتح أي مكان يقلبه).
+     */
+    internal fun tap(onPill: Boolean) {
         when (phase) {
-            Phase.Open -> play(false)
-            Phase.Opening -> interruptOpening()
-            else -> Unit
+            Phase.Closed -> Unit
+            Phase.Open -> start(Phase.Closing, 0f, null, null, null, null, null)
+            Phase.Opening -> {
+                val t = clock.value
+                if (t < MIN_REVERSE_T) return              // الزر لسا ينضغط
+                val now = currentFrame()
+                val nb = now.body ?: return
+                val tc = bestMatch(CLOSE_BOX, 0f, BODY_GONE_T, nb)
+                val n = request?.options()?.size ?: 0
+                val frozen = FloatArray(n) { itemP(t, it, n) }
+                start(Phase.Closing, tc, makeResidual(now, Phase.Closing, tc), null, frozen, null, tc)
+            }
+            Phase.Closing -> {
+                if (!onPill) return
+                val now = currentFrame()
+                val nb = now.body
+                if (nb == null) {
+                    // باقي بس النص (يستقر): فتح جديد عادي
+                    start(Phase.Opening, 0f, null, null, null, null, null)
+                } else {
+                    val to = bestMatch(OPEN_BOX, MIN_REVERSE_T, 0.30f, nb)
+                    val p = now.pill
+                    val bud = if (p != null && now.pillAlpha > 0.01f) Ghost(p.copyOf(), now.pillContent, now.pillAlpha, to) else null
+                    val m = now.menu
+                    val carry = if (m != null) ItemCarry(min(m[1], 1f - kotlin.math.sqrt((m[0] / 16f).coerceIn(0f, 1f))).coerceIn(0f, 1f), to) else null
+                    start(Phase.Opening, to, makeResidual(now, Phase.Opening, to), bud, null, carry, null)
+                }
+            }
         }
     }
 
-    private fun play(opening: Boolean) {
-        job = scope.launch {
-            val total = if (opening) OPEN_T else CLOSE_T
-            clock.snapTo(0f)                       // reset first, then switch phase (no stale frame)
-            interrupt = null
-            phase = if (opening) Phase.Opening else Phase.Closing
-            clock.animateTo(total, tween((total * 1000 * TIME_SCALE).toInt(), easing = LinearEasing))
-            phase = if (opening) Phase.Open else Phase.Closed
-            if (!opening) request = null
-        }
-    }
-
-    private fun interruptOpening() {
-        val t = clock.value
+    /** يشغّل [newPhase] من وقت الـ clock [t0]. أي انيميشن شغال ينلغي. */
+    private fun start(
+        newPhase: Phase, t0: Float, res: Residual?, gh: Ghost?,
+        frozen: FloatArray?, carry: ItemCarry?, fadeStart: Float?,
+    ) {
         job?.cancel()
         job = scope.launch {
-            if (t < EMERGE_START) {
-                // لسا نص/قطرة صغيرة: نرجّع نفس حركة الفتح بالعكس لين ترجع للنص
-                clock.animateTo(0f, tween((t * 1000 * TIME_SCALE).toInt().coerceAtLeast(1), easing = LinearEasing))
-                phase = Phase.Closed
-                request = null
-            } else {
-                val body = OPEN_BOX.eval(t)
-                val h = body[3] - body[1]
-                // نلقى وقت الإغلاق اللي حجم بطاقته أقرب لحجم القطرة الحالية ونكمل منه
-                var tc = 0f
-                var best = Float.MAX_VALUE
-                var x = 0f
-                while (x <= 0.283f) {
-                    val b = CLOSE_BOX.eval(x)
-                    val d = abs((b[3] - b[1]) - h)
-                    if (d < best) { best = d; tc = x }
-                    x += 0.002f
-                }
-                val n = request?.options()?.size ?: 0
-                interrupt = Interrupt(tc, body, OPEN_R.eval(t)[0], FloatArray(n) { emergeP(t, it, n) })
-                clock.snapTo(tc)
-                phase = Phase.Closing
-                clock.animateTo(CLOSE_T, tween(((CLOSE_T - tc) * 1000 * TIME_SCALE).toInt().coerceAtLeast(1), easing = LinearEasing))
-                phase = Phase.Closed
-                request = null
-                interrupt = null
-            }
+            clock.snapTo(t0)                       // reset first, then switch phase (no stale frame)
+            residual = res
+            ghost = gh
+            frozenItems = frozen
+            itemCarry = carry
+            fadeFrom = fadeStart
+            phase = newPhase
+            val total = if (newPhase == Phase.Opening) OPEN_T else CLOSE_T
+            val ms = ((total - t0) * 1000f * TIME_SCALE).toInt()
+            if (ms > 0) clock.animateTo(total, tween(ms, easing = LinearEasing))
+            phase = if (newPhase == Phase.Opening) Phase.Open else Phase.Closed
+            residual = null
+            ghost = null
+            frozenItems = null
+            itemCarry = null
+            fadeFrom = null
+            if (newPhase == Phase.Closing) request = null
         }
     }
 }
@@ -702,31 +837,25 @@ private fun MorphOverlay(
             }
         }
 
-        val fr = frameFor(state.phase, state.clock.value)
         val t = state.clock.value
+        val res = state.residual
+        // المسار + residual الضغط المتكرر + البرعم (كلها بإحداثيات الفيديو، وgeo.map يحوّلها بعدين)
+        val fr = frameFor(state.phase, t).also { applyOverlay(it, state.phase, t, res, state.ghost) }
         val u = screen.width / REF_W
         val gooScale = ((geo.a[3] - geo.a[1]) / (REST_PILL[3] - REST_PILL[1])).coerceIn(0.4f, 1f)
         val goo = remember(u, gooScale) { if (Build.VERSION.SDK_INT >= 31) gooEffect(9f * u * gooScale) else null }
 
         val bodyRaw = fr.body?.let { geo.map(it) }
         val pill = fr.pill?.let { geo.map(it) }
-        val rawR = when (state.phase) {
+        val rawR0 = when (state.phase) {
             Phase.Opening -> OPEN_R.eval(t)[0]
             Phase.Closing -> CLOSE_R.eval(t)[0]
             else -> FINAL_R
         }
-        // إغلاق بعد مقاطعة الفتح: أول 70ms نمزج من شكل القطرة لحظة الضغطة إلى مسار الإغلاق (بدون قفزة)
-        val intr = state.interrupt
-        val interrupted = state.phase == Phase.Closing && intr != null
-        val iw = if (interrupted) 1f - smooth01((t - intr!!.startT) / 0.07f) else 0f
-        val body = if (bodyRaw != null && interrupted && iw > 0f) {
-            val ib = geo.map(intr!!.body)
-            FloatArray(4) { ib[it] * iw + bodyRaw[it] * (1f - iw) }
-        } else bodyRaw
-        val bodyR = body?.let { b ->
-            val r1 = geo.radius(rawR, b)
-            if (interrupted && iw > 0f) geo.radius(intr!!.rawR, b) * iw + r1 * (1f - iw) else r1
-        } ?: 0f
+        // نصف القطر: منحنى المسار + residual (يذوب بـ TAU) بدل المزج القديم
+        val rawR = rawR0 + (res?.v?.get(4) ?: 0f) * residualK(state.phase, t, res)
+        val body = bodyRaw
+        val bodyR = body?.let { geo.radius(rawR, it) } ?: 0f
 
         // الضغطة: الـ pill يلمع شوي ثم القطرة تهدأ للون القائمة (نفس منحنى الرمادي حق الفيديو)
         val pressed = lerp(menuColor, rimColor, 0.14f)
@@ -736,16 +865,20 @@ private fun MorphOverlay(
         val pillFade = when (state.phase) {
             Phase.Opening -> smooth01(t / 0.03f)
             Phase.Closing -> (1f - smooth01((t - 0.40f) / 0.17f)) *
-                (if (interrupted) smooth01((t - intr!!.startT) / 0.03f) else 1f)   // البرعم يطلع بنعومة بعد المقاطعة
+                (state.fadeFrom?.let { smooth01((t - it) / 0.03f) } ?: 1f)   // البرعم يطلع بنعومة بعد المقاطعة
             else -> 1f
         }
-        val rimV = if (interrupted && t < 0.283f) 1f - ((t - intr!!.startT) / 0.03f).coerceIn(0f, 1f) else fr.rim
+        val rimV = fr.rim
 
-        // 0) يمنع اللمس يوصل للصفحة تحت، وأي ضغطة برا القائمة تسكّرها (وقت Open فقط)
+        // 0) يمنع اللمس يوصل للصفحة تحت. فتح: أي ضغطة تقلبه لإغلاق. مفتوح: أي ضغطة تسكّر.
+        //    إغلاق: الضغطة على النص نفسه (أكبر منه شوي عشان الضغط السريع ما يفوّته) تقلبه لفتح.
+        val pillHit = with(density) {
+            Rect(geo.a[0] - 16.dp.toPx(), geo.a[1] - 12.dp.toPx(), geo.a[2] + 16.dp.toPx(), geo.a[3] + 12.dp.toPx())
+        }
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable(interactionSource = noRipple, indication = null) { state.close() }
+                .pointerInput(geo) { detectTapGestures { p -> state.tap(pillHit.contains(p)) } }
         )
 
         // 1) الـ pill + جسم القائمة (الـ goo يدمجهم وقت الإغلاق)
@@ -820,8 +953,9 @@ private fun MorphOverlay(
                 val opening = state.phase == Phase.Opening
                 // Hyper Emerge (PushMorph): كل خيار يطلع لحاله بعد اللي قبله، من النص نفسه:
                 // صغير وضبابي ومزاح باتجاه النص، وينزلق لمكانه وهو يتحدد (680ms SETTLE، تأخير 38ms بين الخيارات)
-                val fx: ((Int) -> ItemFx)? = if (opening || interrupted) { i ->
-                    val p = if (opening) emergeP(t, i, options.size) else intr!!.itemP.getOrElse(i) { 1f }
+                val frozen = state.frozenItems
+                val fx: ((Int) -> ItemFx)? = if (opening || frozen != null) { i ->
+                    val p = if (opening) state.itemP(t, i, options.size) else frozen!!.getOrElse(i) { 1f }
                     val rowCy = cy - geo.h / 2f + with(density) { V_PAD.dp.toPx() + ROW_H.dp.toPx() * (i + 0.5f) }
                     val maxDy = with(density) { 180.dp.toPx() }
                     ItemFx(
