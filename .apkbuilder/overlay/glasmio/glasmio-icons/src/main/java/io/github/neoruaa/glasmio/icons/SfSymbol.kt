@@ -82,10 +82,11 @@ enum class SfSymbol(
     Ellipsis("ellipsis", 0x100360),
     Close("xmark", 0x100184),
     ChevronBack("chevron.left", 0x100189, autoMirrored = true),
+    // رموز إضافية لشريط ImageResizer (الاسم ورقم الرمز من SfSymbolCatalog)
     Resize("arrow.up.left.and.arrow.down.right", 0x10014A),
-    ArchiveBoxFilled("archivebox.fill", 0x10022E),
-    PaperplaneFilled("paperplane.fill", 0x100220),
-    GearshapeFilled("gearshape.fill", 0x1008CC),
+    Document("doc", 0x100237),
+    Paperplane("paperplane", 0x10021F),
+    SliderHorizontal3("slider.horizontal.3", 0x100306),
 }
 
 private data class SfGlyphDrawCache(

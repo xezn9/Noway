@@ -76,9 +76,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
-import kotlinx.coroutines.delay
+import com.kyant.backdrop.catalog.components.LiquidSlider
+import com.kyant.backdrop.catalog.components.LiquidToggle
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
@@ -732,7 +731,7 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
     KvContact(revealBase, ui.accent) { url -> openLink(ctx, url) }
 }
 
-/** صف سلايدر: [أيقونة] العنوان ... النسبة، وتحته GlasmioSlider */
+/** صف سلايدر: [أيقونة] العنوان ... النسبة، وتحته LiquidSlider */
 @Composable
 private fun GlassSliderRow(
     ui: UiCtx,
@@ -755,15 +754,14 @@ private fun GlassSliderRow(
             Spacer(Modifier.weight(1f))
             Text("${(value * 100f).roundToInt()}%", color = ui.subText, fontSize = 15.sp)
         }
-        ProvideUserGlass(ui.dark, ui.accent) {
-            GlasmioSlider(
-                value = value,
-                onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth(),
-                valueRange = 0f..1f,
-                backdrop = ui.backdrop
-            )
-        }
+        LiquidSlider(
+            value = { value },
+            onValueChange = onChange,
+            valueRange = 0f..1f,
+            visibilityThreshold = 0.001f,
+            backdrop = ui.backdrop,
+            dark = ui.dark
+        )
     }
 }
 
@@ -779,19 +777,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
     var pendingDark by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(settings.darkMode) { pendingDark = null }
-    LaunchedEffect(pendingDark) {
-        val v = pendingDark ?: return@LaunchedEffect
-        delay(450)   // ننتظر حركة الزر تخلص، بعدها نشغّل موجة تبديل الثيم
-        val window = ctx.findActivity()?.window ?: return@LaunchedEffect
-        if (v == settings.darkMode) {
-            pendingDark = null
-        } else {
-            themeReveal?.start(window, v) {
-                settings.updateDarkMode(v)
-                pendingDark = null
-            }
-        }
-    }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -924,17 +909,32 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
         Section(c, ui) {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
-                GlasmioSwitch(
-                    checked = pendingDark ?: settings.darkMode,
-                    onCheckedChange = { v ->
-                        if (themeReveal != null && ctx.findActivity()?.window != null) {
-                            pendingDark = v   // الزر يتحرك فوراً، والثيم ينتظر لين تخلص حركته
+                LiquidToggle(
+                    selected = { pendingDark ?: settings.darkMode },
+                    onSelect = { v ->
+                        val window = ctx.findActivity()?.window
+                        if (themeReveal != null && window != null) {
+                            pendingDark = v   // الزر يتحرك فوراً حسب اختيار المستخدم، والثيم ينتظر لين تخلص حركته
                         } else {
                             settings.updateDarkMode(v)
                         }
                     },
+                    // الحركة خلصت (الإبهام استقر): هسه نلتقط الشاشة ونشغّل موجة النقاط مباشرة
+                    onSettled = { v ->
+                        val window = ctx.findActivity()?.window
+                        if (themeReveal != null && window != null) {
+                            if (v == settings.darkMode) {
+                                pendingDark = null   // رجع لنفس القيمة: ما في شي يتبدّل
+                            } else {
+                                themeReveal.start(window, v) {
+                                    settings.updateDarkMode(v)
+                                    pendingDark = null
+                                }
+                            }
+                        }
+                    },
                     backdrop = ui.backdrop,
-                    onTintColor = ui.accent
+                    dark = ui.dark
                 )
             }
         }

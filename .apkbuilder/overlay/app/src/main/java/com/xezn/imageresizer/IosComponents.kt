@@ -45,8 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.neoruaa.glasmio.ui.GlasmioMenu
-import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import com.xezn.imageresizer.anim.LiquidMenuRequest
+import com.xezn.imageresizer.anim.LocalLiquidMenu
 
 /*
  * مكوّنات قوائم iOS المجمّعة (grouped list): بطاقة داكنة بزوايا كبيرة، صفوف بأيقونة ملوّنة،
@@ -178,7 +178,10 @@ fun IosValueRow(
     }
 }
 
-/** صف قائمة منسدلة: القيمة الحالية + سهمين، والقائمة وانيميشنها من مكتبة Glasmio. */
+/**
+ * صف قائمة منسدلة: القيمة الحالية + سهمين. الضغط يشغّل انيميشن LiquidMenuMorph:
+ * النص نفسه يتحرك ويتحول لقطرة ثم لقائمة، وعند الإغلاق ترجع القائمة وتذوب داخل النص.
+ */
 @Composable
 fun IosMenuRow(
     ui: UiCtx,
@@ -189,42 +192,46 @@ fun IosMenuRow(
     icon: Int? = null,
     iconBg: Color = Color.Gray
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    IosRow(ui, title, icon = icon, iconBg = iconBg, onClick = { expanded = true }) {
-        GlasmioMenu(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-            itemCount = options.size,
-            backdrop = LocalPageBackdrop.current ?: ui.backdrop,
-            // صفوف نصية فقط، ما تحتاج تاخذ عينة من القائمة نفسها
-            exportChildBackdrop = false,
-            anchor = { openMenu ->
-                Row(
-                    modifier = Modifier.clickable(
-                        interactionSource = null,
-                        indication = null,
-                        onClick = openMenu
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(options.getOrElse(selected) { "" }, color = ui.subText, fontSize = 17.sp)
-                    IosChevron(ui, upDown = true)
-                }
-            }
-        ) { childBackdrop, close ->
-            options.forEachIndexed { i, label ->
-                GlasmioMenuItem(
-                    title = label,
-                    onClick = {
-                        onSelect(i)
-                        close()
-                    },
-                    checked = i == selected,
-                    backdrop = childBackdrop
+    val menu = LocalLiquidMenu.current
+    val key = remember { Any() }
+    // الـ overlay يقرأ آخر قيمة دايماً (حتى لو تغيرت وقت الإغلاق)
+    val curOptions by rememberUpdatedState(options)
+    val curSelected by rememberUpdatedState(selected)
+    val curOnSelect by rememberUpdatedState(onSelect)
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+
+    // نفس مظهر النص بالضبط: يُستخدم في الصف وفي الـ overlay
+    val anchorContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(curOptions.getOrElse(curSelected) { "" }, color = ui.subText, fontSize = 17.sp)
+            IosChevron(ui, upDown = true)
+        }
+    }
+    val hidden = menu != null && menu.activeKey == key
+
+    IosRow(
+        ui, title, icon = icon, iconBg = iconBg,
+        onClick = {
+            val b = bounds
+            if (menu != null && b != null) {
+                menu.open(
+                    LiquidMenuRequest(
+                        key = key,
+                        anchor = b,
+                        options = { curOptions },
+                        selected = { curSelected },
+                        onSelect = { curOnSelect(it) },
+                        anchorContent = anchorContent
+                    )
                 )
             }
         }
+    ) {
+        Box(
+            Modifier
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .graphicsLayer { alpha = if (hidden) 0f else 1f }
+        ) { anchorContent() }
     }
 }
 

@@ -9,19 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Typography
-import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.core.glasmioColorScheme
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
-import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
-import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,18 +25,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.xezn.imageresizer.anim.LiquidMenuHost
 import com.xezn.imageresizer.anim.TabRevealHost
 import com.xezn.imageresizer.liquid.LiveBackgroundLayer
 import com.xezn.imageresizer.liquid.liveBackgroundTouch
 import com.xezn.imageresizer.liquid.rememberLiveBackground
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,39 +86,50 @@ fun App(settings: SettingsStore) {
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
+    // خلفية الشريط السفلي (Glasmio) تسجّل نفس المحتوى، منفصلة عن backdrop حق باقي التطبيق
+    val glasmioBackdrop = rememberGlasmioLayerBackdrop()
 
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
     val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible })
 
-    GlasmioTheme(
-        isDark = dark,
-        colorScheme = remember(dark, accent) { glasmioColorScheme(dark, accent) },
-        typography = Typography()
-    ) {
+    val colorScheme = if (dark) {
+        darkColorScheme(primary = accent)
+    } else {
+        lightColorScheme(primary = accent)
+    }
+
+    MaterialTheme(colorScheme = colorScheme) {
         CompositionLocalProvider(
             LocalLayoutDirection provides LayoutDirection.Rtl,
             LocalGallery provides gallery,
             LocalFileBrowser provides fileBrowser,
             LocalThemeReveal provides themeReveal,
-            LocalGlass provides glassStyle,
-            LocalPageBackdrop provides backdropAll
+            LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
             val uiForContent = UiCtx(backdropBg, dark, accent)
+            // أيقونات الشريط من مكتبة الأيقونات (SF Symbols)
             val tabs = remember {
                 listOf(
                     GlasmioTabItem(0, "الأبعاد", SfSymbol.Resize),
-                    GlasmioTabItem(1, "الحجم", SfSymbol.ArchiveBoxFilled),
-                    GlasmioTabItem(2, "تواصل", SfSymbol.PaperplaneFilled),
-                    GlasmioTabItem(3, "الإعدادات", SfSymbol.GearshapeFilled)
+                    GlasmioTabItem(1, "الحجم", SfSymbol.Document),
+                    GlasmioTabItem(2, "تواصل", SfSymbol.Paperplane),
+                    GlasmioTabItem(3, "الإعدادات", SfSymbol.SliderHorizontal3)
                 )
             }
 
-            // مكان كل تبويب بالشريط ومكان منطقة الصفحات، عشان موجة التبديل تطلع من الزر اللي انضغط
-            val tabCenters = remember { arrayOfNulls<Offset>(4) }
+            // مراكز أزرار الشريط ومكان منطقة الصفحات (بإحداثيات النافذة)، عشان موجة التبديل تطلع من الزر اللي انضغط
+            val tabCenters = remember { HashMap<Int, Offset>() }
             var hostOrigin by remember { mutableStateOf(Offset.Zero) }
+            val compactProgress = remember { mutableStateOf(0f) }
 
-            GlasmioBackdropProvider(backdropBg) {
+            // القوائم المنسدلة (LiquidMenuMorph) تنرسم فوق كل شي، حتى الشريط السفلي
+            LiquidMenuHost(
+                dark = dark,
+                accent = accent,
+                textColor = if (dark) Color.White else Color(0xFF101828),
+                modifier = Modifier.fillMaxSize()
+            ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -122,6 +139,8 @@ fun App(settings: SettingsStore) {
                     Modifier
                         .fillMaxSize()
                         .layerBackdrop(backdropAll)
+                        .glassBackdropSource(glasmioBackdrop)
+                        .trackBackdropPosition(glasmioBackdrop)
                 ) {
                     LiveBackgroundLayer(
                         liveBg,
@@ -135,7 +154,7 @@ fun App(settings: SettingsStore) {
                         tabCenter = { i -> tabCenters[i]?.let { it - hostOrigin } },
                         modifier = Modifier
                             .fillMaxSize()
-                            .onGloballyPositioned { hostOrigin = it.positionInRoot() },
+                            .onGloballyPositioned { hostOrigin = it.positionInWindow() },
                         accent = accent
                     ) { index, revealBase ->
                         when (index) {
@@ -151,23 +170,29 @@ fun App(settings: SettingsStore) {
                 TopProgressiveBlur(backdropAll, Modifier.align(Alignment.TopCenter))
 
                 val onPaper = tab == 2
-                val compact = remember { mutableFloatStateOf(0f) }
-                ProvideUserGlass(dark && !onPaper, accent) {
-                    GlasmioNavigationBar(
-                        items = tabs,
-                        selectedKey = tab,
-                        onSelected = { tab = it },
-                        onExpand = { compact.floatValue = 0f },
-                        compactProgress = compact,
-                        compactSize = 48.dp,
-                        backdrop = backdropAll,
-                        onItemBoundsChanged = { key, bounds -> tabCenters[key] = bounds.center },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                            .fillMaxWidth()
-                    )
+                val barDark = dark && !onPaper
+                // الشريط السفلي من مكتبة Glasmio (الثيم هنا يخص الشريط فقط، وباقي التطبيق ما يتأثر)
+                CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+                    GlasmioTheme(
+                        isDark = barDark,
+                        colorScheme = remember(barDark, accent) { glasmioColorScheme(barDark, accent) }
+                    ) {
+                        GlasmioBackdropProvider(glasmioBackdrop) {
+                            GlasmioNavigationBar(
+                                items = tabs,
+                                selectedKey = tab,
+                                onSelected = { tab = it },
+                                onExpand = { compactProgress.value = 0f },
+                                compactProgress = compactProgress,
+                                compactSize = CompactBottomControlSize,
+                                onItemBoundsChanged = { key, bounds -> tabCenters[key] = bounds.center },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                            )
+                        }
+                    }
                 }
 
                 // مستعرض الصور المدمج: شاشة كاملة فوق كل شي (حتى الشريط السفلي)

@@ -15,7 +15,5 @@ dependencyResolutionManagement {
 rootProject.name = "ImageResizer"
 include(":app")
 
-listOf("glasmio-core", "glasmio-glass", "glasmio-icons", "glasmio-ui").forEach {
-    include(":$it")
-    project(":$it").projectDir = file("glasmio/$it")
-}
+// مكتبة Glasmio (الشريط السفلي + الأيقونات) كبناء مدمج، تتبدل تلقائياً بالـ dependency اللي في app
+includeBuild("glasmio")
