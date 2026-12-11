@@ -72,7 +72,7 @@ jobs:
             echo "Found ImageResizer.zip -> extracting"
             unzip -q -o ImageResizer.zip -d _unzipped
           fi
-          SETTINGS=$(find . -name "settings.gradle.kts" -not -path "*/node_modules/*" -not -path "*/.git/*" | head -n 1)
+          SETTINGS=$(find . -name "settings.gradle.kts" -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/glasmio/*" | head -n 1)
           if [ -z "$SETTINGS" ]; then
             echo "settings.gradle.kts not found!"; exit 1
           fi
@@ -100,11 +100,17 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
-      # مكتبة Glasmio تحتاج platform 37.1 و NDK و CMake
-      - name: Install SDK components for Glasmio
+      # مكتبة Glasmio تحتاج منصة 37.1 و NDK 27.1 و CMake 3.22.1، لو فشل التثبيت هنا Gradle يحاول ينزلها لوحده
+      - name: Install SDK parts for Glasmio
         shell: bash
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "ndk;27.1.12297006" "cmake;3.22.1"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | timeout 900 "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-37.1" "ndk;27.1.12297006" "cmake;3.22.1" || echo "sdkmanager skipped, Gradle will download what it needs"
+          else
+            echo "sdkmanager not found, Gradle will download what it needs"
+          fi
 
       # المشروع ما فيه gradlew، فنثبّت نفس نسخة Gradle المطلوبة (9.7.1) مباشرة
       - name: Set up Gradle 9.7.1
@@ -112,13 +118,13 @@ jobs:
         with:
           gradle-version: 9.7.1
 
-      - name: Build release APK
+      - name: Build debug + release APK
         working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Upload release APK
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
           name: ImageResizer-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
