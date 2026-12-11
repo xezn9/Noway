@@ -926,7 +926,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
-        Section(c, ui) {
+        Section(c, ui, footer = "شغّلها للخلفية المنقطة، وطفّها للخلفية السوداء السادة.") {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 GlasmioControls(ui) {
                     GlasmioSwitch(
@@ -938,6 +938,16 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                                 settings.updateDarkMode(v)
                             }
                         },
+                        backdrop = rememberCanvasBackdrop(ui.cardBg)
+                    )
+                }
+            }
+            IosDivider(ui)
+            IosRow(ui, "خلفية منقطة", icon = R.drawable.ic_row_photo, iconBg = IosColors.Indigo) {
+                GlasmioControls(ui) {
+                    GlasmioSwitch(
+                        checked = settings.dotsBackground,
+                        onCheckedChange = { settings.updateDotsBackground(it) },
                         backdrop = rememberCanvasBackdrop(ui.cardBg)
                     )
                 }

@@ -55,6 +55,9 @@ class SettingsStore(context: Context) {
         private set
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
+    /** true = خلفية منقطة (الافتراضي)، false = خلفية سوداء سادة */
+    var dotsBackground by mutableStateOf(prefs.getBoolean("bg_dots", true))
+        private set
     var accentIndex by mutableIntStateOf(prefs.getInt("accent_index", 0).coerceIn(0, AccentColors.size - 1))
         private set
     var customAccent by mutableStateOf(prefs.getBoolean("accent_custom", false))
@@ -104,6 +107,11 @@ class SettingsStore(context: Context) {
     fun updateFolderPath(value: String) {
         folderPath = value
         prefs.edit().putString("folder_path", value).apply()
+    }
+
+    fun updateDotsBackground(value: Boolean) {
+        dotsBackground = value
+        prefs.edit().putBoolean("bg_dots", value).apply()
     }
 
     fun updateDarkMode(value: Boolean) {

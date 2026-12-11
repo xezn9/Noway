@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -90,7 +91,7 @@ fun App(settings: SettingsStore) {
     val glasmioBackdrop = rememberGlasmioLayerBackdrop()
 
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
-    val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible })
+    val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible || !settings.dotsBackground })
 
     val colorScheme = if (dark) {
         darkColorScheme(primary = accent)
@@ -142,12 +143,22 @@ fun App(settings: SettingsStore) {
                         .glassBackdropSource(glasmioBackdrop)
                         .trackBackdropPosition(glasmioBackdrop)
                 ) {
-                    LiveBackgroundLayer(
-                        liveBg,
-                        Modifier
-                            .fillMaxSize()
-                            .layerBackdrop(backdropBg)
-                    )
+                    if (settings.dotsBackground) {
+                        LiveBackgroundLayer(
+                            liveBg,
+                            Modifier
+                                .fillMaxSize()
+                                .layerBackdrop(backdropBg)
+                        )
+                    } else {
+                        // خلفية سادة بدون نقاط (سوداء بالوضع الداكن)
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(if (dark) Color.Black else Color(0xFFF4F4F7))
+                                .layerBackdrop(backdropBg)
+                        )
+                    }
 
                     TabRevealHost(
                         selectedTab = tab,
