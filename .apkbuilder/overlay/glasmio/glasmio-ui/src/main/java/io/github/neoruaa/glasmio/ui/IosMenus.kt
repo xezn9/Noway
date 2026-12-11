@@ -764,7 +764,8 @@ fun GlasmioMenu(
         }
     }
     LaunchedEffect(sourceAnchor, toolbarGroup) {
-        if (toolbarGroup != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        // نجهز الشيدرات ومكتبة الـ native لكل قائمة قبل أول ضغطة (مو فقط قوائم الشريط العلوي)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             sourceAnchor.prewarmShaders()
         }
     }
