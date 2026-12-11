@@ -18,6 +18,8 @@ dependencies {
     api("androidx.compose.foundation:foundation:1.12.1")
     api("androidx.compose.material3:material3:1.4.0")
     testImplementation("junit:junit:4.13.2")
+    // النسخة الصغيرة (core) فقط، بدل material-icons-extended الثقيلة
+    implementation("androidx.compose.material:material-icons-core")
     implementation("io.github.nevodev:sfcompose") {
         // The packed schema and ink measurements use this renderer's versioned format.
         version { strictly("[$sfComposeVersion]") }
