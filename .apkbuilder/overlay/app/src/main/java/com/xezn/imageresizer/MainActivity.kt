@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import com.xezn.imageresizer.anim.LiquidMenuHost
 import com.xezn.imageresizer.anim.TabRevealHost
 import com.xezn.imageresizer.liquid.LiveBackgroundLayer
 import com.xezn.imageresizer.liquid.liveBackgroundTouch
@@ -95,7 +94,8 @@ fun App(settings: SettingsStore) {
             LocalGallery provides gallery,
             LocalFileBrowser provides fileBrowser,
             LocalThemeReveal provides themeReveal,
-            LocalGlass provides glassStyle
+            LocalGlass provides glassStyle,
+            LocalPageBackdrop provides backdropAll
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
             val uiForContent = UiCtx(backdropBg, dark, accent)
@@ -112,14 +112,7 @@ fun App(settings: SettingsStore) {
             val tabCenters = remember { arrayOfNulls<Offset>(4) }
             var hostOrigin by remember { mutableStateOf(Offset.Zero) }
 
-            // القوائم المنسدلة (LiquidMenuMorph) تنرسم فوق كل شي، حتى الشريط السفلي
             GlasmioBackdropProvider(backdropBg) {
-            LiquidMenuHost(
-                dark = dark,
-                accent = accent,
-                textColor = if (dark) Color.White else Color(0xFF101828),
-                modifier = Modifier.fillMaxSize()
-            ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -185,7 +178,6 @@ fun App(settings: SettingsStore) {
 
                 // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
                 ThemeRevealOverlay(themeReveal)
-            }
             }
             }
         }

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
@@ -43,6 +44,9 @@ import io.github.neoruaa.glasmio.glass.render.effects.lens
 import io.github.neoruaa.glasmio.glass.render.effects.vibrancy
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+
+/** خلفية كل الصفحة، تستعملها القوائم المنبثقة (تنرسم بنافذة منفصلة) */
+val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 class UiCtx(
     val backdrop: Backdrop,
