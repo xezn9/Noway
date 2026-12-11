@@ -1,6 +1,10 @@
 package io.github.neoruaa.glasmio.ui
 
 
+import io.github.neoruaa.glasmio.glass.render.effects.vibrancy
+import io.github.neoruaa.glasmio.glass.render.effects.lens
+import io.github.neoruaa.glasmio.glass.render.effects.blur
+import io.github.neoruaa.glasmio.glass.render.drawBackdrop
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.*
@@ -823,7 +827,31 @@ fun <T> GlasmioNavigationBar(
             pressProgress = { pressProgressState.value },
             layerBlock = pressLayerBlock,
         )
-        val navigationGlassModifier = if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
+        val tuning = LocalNavigationGlassTuning.current
+        val tunedGlassModifier = if (tuning == null) null else remember(
+            lensBackdrop, tuning, isLight, pressLayerBlock,
+        ) {
+            Modifier.drawBackdrop(
+                backdrop = lensBackdrop,
+                shape = { Capsule() },
+                effects = {
+                    vibrancy()
+                    blur(tuning.blurDp().dp.toPx())
+                    val scale = tuning.lensScale()
+                    lens(
+                        refractionHeight = minOf(24.dp.toPx() * scale, size.minDimension / 2f),
+                        refractionAmount = 24.dp.toPx() * scale,
+                        refractionOpacity = 1f,
+                    )
+                },
+                layerBlock = pressLayerBlock,
+                onDrawSurface = {
+                    drawRect(tuning.surfaceColor(!isLight).copy(alpha = tuning.surfaceAlpha().coerceIn(0f, 1f)))
+                },
+            )
+        }
+        val navigationGlassModifier = if (tunedGlassModifier != null) tunedGlassModifier
+        else if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
         else if (morphing) morphingNavigationGlass else remember(
             lensBackdrop,
             containerColor,

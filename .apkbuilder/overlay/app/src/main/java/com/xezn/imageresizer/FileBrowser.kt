@@ -1,5 +1,6 @@
 package com.xezn.imageresizer
 
+import io.github.neoruaa.glasmio.icons.SfIcon
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -651,12 +652,7 @@ private fun EntryTile(e: BrowserEntry, ui: UiCtx, index: Int, animateIn: Boolean
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(R.drawable.ic_row_folder),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(ui.accent),
-                modifier = Modifier.size(46.dp)
-            )
+            AppIcon(R.drawable.ic_row_folder, 46.dp, tint = ui.accent)
             Text(
                 e.name,
                 color = ui.text,
@@ -681,12 +677,7 @@ private fun EntryTile(e: BrowserEntry, ui: UiCtx, index: Int, animateIn: Boolean
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(R.drawable.ic_row_note),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(ui.subText),
-                modifier = Modifier.size(34.dp)
-            )
+            AppIcon(R.drawable.ic_row_note, 34.dp, tint = ui.subText)
             Text(
                 e.name,
                 color = ui.subText,
@@ -761,23 +752,10 @@ private fun RoundIconButton(
 
 @Composable
 private fun GlyphUp(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(18.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 2.2.dp.toPx()
-        drawLine(color, Offset(w / 2f, h * 0.9f), Offset(w / 2f, h * 0.12f), sw, StrokeCap.Round)
-        drawLine(color, Offset(w * 0.16f, h * 0.44f), Offset(w / 2f, h * 0.1f), sw, StrokeCap.Round)
-        drawLine(color, Offset(w * 0.84f, h * 0.44f), Offset(w / 2f, h * 0.1f), sw, StrokeCap.Round)
-    }
+    SfIcon("arrow.up", contentDescription = null, modifier = modifier, tint = color, size = 20.dp)
 }
 
 @Composable
 private fun GlyphPlus(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(18.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 2.2.dp.toPx()
-        drawLine(color, Offset(w / 2f, h * 0.1f), Offset(w / 2f, h * 0.9f), sw, StrokeCap.Round)
-        drawLine(color, Offset(w * 0.1f, h / 2f), Offset(w * 0.9f, h / 2f), sw, StrokeCap.Round)
-    }
+    SfIcon("plus", contentDescription = null, modifier = modifier, tint = color, size = 20.dp)
 }

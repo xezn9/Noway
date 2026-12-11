@@ -1,5 +1,11 @@
 package com.xezn.imageresizer
 
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -76,8 +82,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
-import com.kyant.backdrop.catalog.components.LiquidSlider
-import com.kyant.backdrop.catalog.components.LiquidToggle
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
@@ -251,12 +255,7 @@ private fun PickPreviewCard(
                         .background(ui.accent.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_row_photo),
-                        contentDescription = null,
-                        modifier = Modifier.size(32.dp),
-                        colorFilter = ColorFilter.tint(ui.accent)
-                    )
+                    AppIcon(R.drawable.ic_row_photo, 32.dp, tint = ui.accent)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -323,7 +322,7 @@ private fun DimensionCard(
                     .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
-                Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
+                AppIcon(icon, 22.dp)
             }
             Spacer(Modifier.width(8.dp))
             Text(
@@ -398,11 +397,10 @@ private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
             .clickable(interactionSource = interaction, indication = null, onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(if (locked) R.drawable.ic_row_lock else R.drawable.ic_row_unlock),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            colorFilter = if (locked) null else ColorFilter.tint(ui.subText)
+        AppIcon(
+            if (locked) R.drawable.ic_row_lock else R.drawable.ic_row_unlock,
+            24.dp,
+            tint = if (locked) Color.White else ui.subText
         )
     }
 }
@@ -731,7 +729,15 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
     KvContact(revealBase, ui.accent) { url -> openLink(ctx, url) }
 }
 
-/** صف سلايدر: [أيقونة] العنوان ... النسبة، وتحته LiquidSlider */
+/** ثيم Glasmio حول أدوات التحكم فقط */
+@Composable
+private fun GlasmioControls(ui: UiCtx, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+        GlasmioTheme(isDark = ui.dark, content = content)
+    }
+}
+
+/** صف سلايدر: [أيقونة] العنوان ... النسبة، وتحته GlasmioSlider */
 @Composable
 private fun GlassSliderRow(
     ui: UiCtx,
@@ -754,14 +760,13 @@ private fun GlassSliderRow(
             Spacer(Modifier.weight(1f))
             Text("${(value * 100f).roundToInt()}%", color = ui.subText, fontSize = 15.sp)
         }
-        LiquidSlider(
-            value = { value },
-            onValueChange = onChange,
-            valueRange = 0f..1f,
-            visibilityThreshold = 0.001f,
-            backdrop = ui.backdrop,
-            dark = ui.dark
-        )
+        GlasmioControls(ui) {
+            GlasmioSlider(
+                value = value,
+                onValueChange = onChange,
+                backdrop = rememberCanvasBackdrop(ui.cardBg)
+            )
+        }
     }
 }
 
@@ -777,6 +782,20 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
     var pendingDark by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(settings.darkMode) { pendingDark = null }
+    // ننتظر لين تخلص حركة الزر، وبعدها نشغّل انيميشن تبديل الثيم
+    LaunchedEffect(pendingDark) {
+        val v = pendingDark ?: return@LaunchedEffect
+        delay(380)
+        val window = ctx.findActivity()?.window ?: return@LaunchedEffect
+        if (v == settings.darkMode) {
+            pendingDark = null
+        } else {
+            themeReveal?.start(window, v) {
+                settings.updateDarkMode(v)
+                pendingDark = null
+            }
+        }
+    }
 
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -909,33 +928,19 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
         Section(c, ui) {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
-                LiquidToggle(
-                    selected = { pendingDark ?: settings.darkMode },
-                    onSelect = { v ->
-                        val window = ctx.findActivity()?.window
-                        if (themeReveal != null && window != null) {
-                            pendingDark = v   // الزر يتحرك فوراً حسب اختيار المستخدم، والثيم ينتظر لين تخلص حركته
-                        } else {
-                            settings.updateDarkMode(v)
-                        }
-                    },
-                    // الحركة خلصت (الإبهام استقر): هسه نلتقط الشاشة ونشغّل موجة النقاط مباشرة
-                    onSettled = { v ->
-                        val window = ctx.findActivity()?.window
-                        if (themeReveal != null && window != null) {
-                            if (v == settings.darkMode) {
-                                pendingDark = null   // رجع لنفس القيمة: ما في شي يتبدّل
+                GlasmioControls(ui) {
+                    GlasmioSwitch(
+                        checked = pendingDark ?: settings.darkMode,
+                        onCheckedChange = { v ->
+                            if (themeReveal != null && ctx.findActivity()?.window != null) {
+                                pendingDark = v
                             } else {
-                                themeReveal.start(window, v) {
-                                    settings.updateDarkMode(v)
-                                    pendingDark = null
-                                }
+                                settings.updateDarkMode(v)
                             }
-                        }
-                    },
-                    backdrop = ui.backdrop,
-                    dark = ui.dark
-                )
+                        },
+                        backdrop = rememberCanvasBackdrop(ui.cardBg)
+                    )
+                }
             }
         }
 

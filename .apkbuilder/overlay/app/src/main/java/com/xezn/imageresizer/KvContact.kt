@@ -1,5 +1,6 @@
 package com.xezn.imageresizer
 
+import io.github.neoruaa.glasmio.icons.SfIcon
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -184,17 +185,17 @@ object KvCopy {
     val SERVICES_P2 = "One integrated network means one partner, one point of contact and full visibility from origin to destination."
     const val GIANT = "Our services"
 
-    class Card(val paths: List<String>, val l1: String, val l2: String, val body: String)
+    class Card(val symbol: String, val l1: String, val l2: String, val body: String)
     val CARDS = listOf(
-        Card(listOf("M4 21l12-3 6-12c1-2 4-2 4 0l-2 11 9-2c2 0 2 3 0 4l-9 3-1 10-3 1-3-9-12 1z"), "Air", "freight",
+        Card("airplane", "Air", "freight",
             "Express, priority and deferred options across global lanes, booked and tracked end to end."),
-        Card(listOf("M6 24h26l-3 6H9z", "M10 24v-7h18v7M15 17v-5h8v5M19 12V7", "M3 34c3 0 3-1.5 6-1.5s3 1.5 6 1.5 3-1.5 6-1.5 3 1.5 6 1.5 3-1.5 6-1.5"), "Ocean", "freight",
+        Card("ferry", "Ocean", "freight",
             "FCL and LCL sailings on every major trade lane, with carrier choice based on cost and transit time."),
-        Card(listOf("M9 4h14l7 7v23H9z", "M23 4v7h7M14 22l4 4 7-8"), "Customs", "brokerage",
+        Card("doc.text", "Customs", "brokerage",
             "Licensed in-house brokers for classification, duties and inspections, so goods clear first time."),
-        Card(listOf("M4 15 19 6l15 9v19H4z", "M10 34V20h18v14M10 25h18M10 30h18"), "Warehousing", "and 3PL",
+        Card("shippingbox", "Warehousing", "and 3PL",
             "Bonded and general storage, pick and pack, and distribution that plugs straight into transport."),
-        Card(listOf("M19 3v9M15 12h8M19 12v4a3 3 0 1 1-3 3", "M12 24l7-5 7 5M8 24h22v10H8z"), "Project", "cargo",
+        Card("cube.transparent", "Project", "cargo",
             "Oversized and heavy-lift moves, engineered, permitted and escorted from factory to foundation.")
     )
 }
@@ -1452,7 +1453,6 @@ private fun SpillPill(u: Float, text: String, onClick: () -> Unit) {
 @Composable
 private fun KvCard(c: KvCopy.Card, u: Float, first: Boolean, s: () -> Float) {
     val cob = LocalAccent.current
-    val parsed = remember(c) { c.paths.map { PathParser().parsePathString(it).toPath() } }
     Column(
         Modifier
             .width((250f * u).dp)
@@ -1461,12 +1461,7 @@ private fun KvCard(c: KvCopy.Card, u: Float, first: Boolean, s: () -> Float) {
             }
             .padding(horizontal = (30f * u).dp)
     ) {
-        Canvas(Modifier.size((38f * u).dp)) {
-            val sc = size.width / 38f
-            withTransform({ scale(sc, sc, Offset.Zero) }) {
-                for (p in parsed) drawPath(p, Color.White, style = Stroke(1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-        }
+        SfIcon(c.symbol, contentDescription = null, tint = Color.White, size = (38f * u).dp)
         Column(Modifier.padding(top = (22f * u).dp).sweepText(cob, s)) {
             val hs = TextStyle(
                 fontFamily = ANTON, fontSize = spx(26f * u), lineHeight = spx(26f * u * 1.05f), color = Color.White

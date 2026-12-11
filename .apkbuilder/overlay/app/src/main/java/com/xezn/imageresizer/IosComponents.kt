@@ -1,5 +1,6 @@
 package com.xezn.imageresizer
 
+import io.github.neoruaa.glasmio.icons.SfIcon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -104,17 +105,17 @@ fun IosIcon(icon: Int, bg: Color) {
             .background(bg),
         contentAlignment = Alignment.Center
     ) {
-        Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp))
+        AppIcon(icon, 19.dp)
     }
 }
 
 @Composable
 fun IosChevron(ui: UiCtx, upDown: Boolean = false) {
-    Image(
-        painter = painterResource(if (upDown) R.drawable.ic_chevron_updown else R.drawable.ic_chevron),
+    SfIcon(
+        if (upDown) "chevron.up.chevron.down" else "chevron.left",
         contentDescription = null,
-        modifier = Modifier.size(if (upDown) 18.dp else 16.dp),
-        colorFilter = ColorFilter.tint(ui.subText.copy(alpha = 0.75f))
+        tint = ui.subText.copy(alpha = 0.75f),
+        size = if (upDown) 18.dp else 16.dp
     )
 }
 
