@@ -1,15 +1,21 @@
-# ملف مُولَّد تلقائياً بواسطة ApkBuilder (Android (Gradle)) — يُستبدل عند كل بناء، لا تعدّله يدوياً.
-name: ApkBuilder
+name: Build APK
+
 on:
+  push:
+  pull_request:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
+
     steps:
-      - name: 'تنزيل الكود'
+      - name: Checkout
         uses: actions/checkout@v4
-      - name: 'فك ضغط المشروع'
+
+      # إذا رفعت المشروع كملف ImageResizer.zip يفك ضغطه، وإذا رفعته مفتوح يكمل عادي
+      - name: 'فك ضغط المشروع (ApkBuilder)'
         run: |
           python3 - <<'PY'
           import glob, io, os, shutil, zipfile
@@ -58,108 +64,61 @@ jobs:
                       os.chmod(os.path.join(root, n), 0o755)
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
-      - name: 'إعداد Java 17'
+      - name: Unzip project (if zipped) and locate it
+        shell: bash
+        run: |
+          set -e
+          if [ -f "ImageResizer.zip" ]; then
+            echo "Found ImageResizer.zip -> extracting"
+            unzip -q -o ImageResizer.zip -d _unzipped
+          fi
+          SETTINGS=$(find . -name "settings.gradle.kts" -not -path "*/node_modules/*" -not -path "*/.git/*" | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "settings.gradle.kts not found!"; exit 1
+          fi
+          DIR=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Project directory: $DIR"
+          ls -la "$DIR"
+
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-      - name: 'تجهيز Android SDK'
+          distribution: temurin
+          java-version: 21
+
+      # الـ Android SDK مثبّت مسبقاً على الـ runner، نكتفي بقبول التراخيص (بدون sdkmanager)
+      - name: Accept Android SDK licenses
+        shell: bash
         run: |
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          LIC='\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n'
-          sudo mkdir -p "$SDK/licenses"
-          printf "$LIC" | sudo tee -a "$SDK/licenses/android-sdk-license" > /dev/null
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sudo chown -R "$USER" "$SDK" || true
+          mkdir -p "$SDK/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK/licenses/android-sdk-preview-license"
+          echo "sdk.dir=$SDK" > /tmp/sdkdir.txt
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-      - name: 'إعداد Gradle'
+
+      # مكتبة Glasmio تحتاج platform 37.1 و NDK و CMake
+      - name: Install SDK components for Glasmio
+        shell: bash
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      # المشروع ما فيه gradlew، فنثبّت نفس نسخة Gradle المطلوبة (9.7.1) مباشرة
+      - name: Set up Gradle 9.7.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.7.1'
-      - name: 'تسريع Gradle'
-        working-directory: 'project/'
-        run: |
-          python3 - <<'PY' || true
-          import os, re
-          try:
-              home = os.environ.get('GRADLE_USER_HOME') or os.path.join(os.path.expanduser('~'), '.gradle')
-              os.makedirs(home, exist_ok=True)
-              props, multi = {}, set()
-              try:
-                  with open('gradle.properties', encoding='utf-8', errors='replace') as f:
-                      raw = f.read()
-              except OSError:
-                  raw = ''
-              for ln in raw.splitlines():
-                  t = ln.strip()
-                  if not t or t[0] in '#!':
-                      continue
-                  m = re.match(r'^([A-Za-z0-9_.\-]+)\s*[=:]\s*(.*)$', t)
-                  if m:
-                      props[m.group(1)] = m.group(2)
-                      if m.group(2).endswith('\\'):
-                          multi.add(m.group(1))
-              add = []
-              for k, v in (('org.gradle.parallel', 'true'), ('org.gradle.vfs.watch', 'false')):
-                  if k not in props:
-                      add.append(k + '=' + v)
-              key = 'org.gradle.jvmargs'
-              if key not in multi:
-                  cur = props.get(key)
-                  if cur is None:
-                      add.append(key + '=-Xmx3g -Dfile.encoding=UTF-8')
-                  else:
-                      m = re.search(r'-Xmx(\d+)([kKmMgG]?)', cur)
-                      if m:
-                          mult = {'k': 1 / 1024, 'm': 1, 'g': 1024, '': 1 / 1048576}[m.group(2).lower()]
-                          if int(m.group(1)) * mult < 2048:
-                              add.append(key + '=' + cur[:m.start()] + '-Xmx3g' + cur[m.end():])
-                      else:
-                          add.append(key + '=' + cur + ' -Xmx3g')
-              if add:
-                  with open(os.path.join(home, 'gradle.properties'), 'a', encoding='utf-8') as f:
-                      f.write('\n# apkbuilder speed\n' + '\n'.join(add) + '\n')
-              print('تسريع Gradle:', '; '.join(add) if add else 'لا تغيير (إعدادات المشروع كافية)')
-          except Exception as e:
-              print('تخطي تسريع Gradle:', e)
-          PY
-      - name: 'تجهيز وضع Release (تصغير الحجم)'
-        run: |
-          D="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
-          mkdir -p "$D"
-          cat > "$D/apkbuilder-release.gradle" <<'GRADLE_INIT'
-          allprojects { p ->
-              p.tasks.configureEach { t ->
-                  if (t.name.startsWith('lintVital')) { t.enabled = false }
-              }
-              p.afterEvaluate {
-                  def android = p.extensions.findByName('android')
-                  if (android != null && p.plugins.hasPlugin('com.android.application')) {
-                      def rel = android.buildTypes.findByName('release')
-                      if (rel != null) {
-                          rel.minifyEnabled = true
-                          rel.shrinkResources = true
-                          rel.proguardFiles(android.getDefaultProguardFile('proguard-android-optimize.txt'))
-                          def dbg = android.buildTypes.findByName('debug')
-                          rel.signingConfig = (dbg != null && dbg.signingConfig != null) ? dbg.signingConfig : android.signingConfigs.getByName('debug')
-                      }
-                  }
-              }
-          }
-          GRADLE_INIT
-      - name: 'بناء APK (Release)'
-        working-directory: 'project/'
-        run: |
-          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            chmod +x gradlew
-            ./gradlew assembleRelease --stacktrace
-          else
-            gradle assembleRelease --stacktrace
-          fi
-      - name: 'رفع ملف APK'
+          gradle-version: 9.7.1
+
+      - name: Build debug + release APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: 'apk'
-          path: 'project//**/build/outputs/apk/**/*.apk'
-          if-no-files-found: 'error'
-          compression-level: '0'
-          retention-days: '1'
+          name: ImageResizer-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

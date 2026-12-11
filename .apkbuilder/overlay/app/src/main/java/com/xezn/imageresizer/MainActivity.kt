@@ -9,50 +9,41 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Typography
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import com.xezn.imageresizer.anim.LiquidMenuHost
 import com.xezn.imageresizer.anim.TabRevealHost
-import com.xezn.imageresizer.liquid.LiquidBottomTab
-import com.xezn.imageresizer.liquid.LiquidBottomTabs
 import com.xezn.imageresizer.liquid.LiveBackgroundLayer
 import com.xezn.imageresizer.liquid.liveBackgroundTouch
 import com.xezn.imageresizer.liquid.rememberLiveBackground
-
-/** iconRes = أيقونة عادية (outline)، iconFillRes = نفس الأيقونة معبّأة وتظهر لما يكون التبويب مختار (مثل iOS) */
-data class TabItem(val label: String, val iconRes: Int, val iconFillRes: Int)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,13 +85,11 @@ fun App(settings: SettingsStore) {
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
     val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible })
 
-    val colorScheme = if (dark) {
-        darkColorScheme(primary = accent)
-    } else {
-        lightColorScheme(primary = accent)
-    }
-
-    MaterialTheme(colorScheme = colorScheme) {
+    GlasmioTheme(
+        isDark = dark,
+        colorScheme = remember(dark, accent) { glasmioColorScheme(dark, accent) },
+        typography = Typography()
+    ) {
         CompositionLocalProvider(
             LocalLayoutDirection provides LayoutDirection.Rtl,
             LocalGallery provides gallery,
@@ -110,19 +99,21 @@ fun App(settings: SettingsStore) {
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
             val uiForContent = UiCtx(backdropBg, dark, accent)
-            val tabs = listOf(
-                TabItem("الأبعاد", R.drawable.ic_tab_resize, R.drawable.ic_tab_resize_fill),
-                TabItem("الحجم", R.drawable.ic_tab_size, R.drawable.ic_tab_size_fill),
-                TabItem("تواصل", R.drawable.ic_tab_contact, R.drawable.ic_tab_contact_fill),
-                TabItem("الإعدادات", R.drawable.ic_tab_settings, R.drawable.ic_tab_settings_fill)
-            )
+            val tabs = remember {
+                listOf(
+                    GlasmioTabItem(0, "الأبعاد", SfSymbol.Resize),
+                    GlasmioTabItem(1, "الحجم", SfSymbol.ArchiveBoxFilled),
+                    GlasmioTabItem(2, "تواصل", SfSymbol.PaperplaneFilled),
+                    GlasmioTabItem(3, "الإعدادات", SfSymbol.GearshapeFilled)
+                )
+            }
 
-            // مكان الشريط السفلي ومكان منطقة الصفحات، عشان موجة التبديل تطلع من الزر اللي انضغط
-            val density = LocalDensity.current
-            var barBounds by remember { mutableStateOf<Rect?>(null) }
+            // مكان كل تبويب بالشريط ومكان منطقة الصفحات، عشان موجة التبديل تطلع من الزر اللي انضغط
+            val tabCenters = remember { arrayOfNulls<Offset>(4) }
             var hostOrigin by remember { mutableStateOf(Offset.Zero) }
 
             // القوائم المنسدلة (LiquidMenuMorph) تنرسم فوق كل شي، حتى الشريط السفلي
+            GlasmioBackdropProvider(backdropBg) {
             LiquidMenuHost(
                 dark = dark,
                 accent = accent,
@@ -148,20 +139,7 @@ fun App(settings: SettingsStore) {
 
                     TabRevealHost(
                         selectedTab = tab,
-                        tabCenter = { i ->
-                            val b = barBounds
-                            if (b == null) {
-                                null
-                            } else {
-                                // نفس حسابات LiquidBottomTabs: بادينق 4dp، والتبويب 0 على اليمين (RTL)
-                                val inner = with(density) { 4.dp.toPx() }
-                                val tabW = (b.width - 2f * inner) / tabs.size
-                                Offset(
-                                    b.right - inner - tabW * (i + 0.5f) - hostOrigin.x,
-                                    b.center.y - hostOrigin.y
-                                )
-                            }
-                        },
+                        tabCenter = { i -> tabCenters[i]?.let { it - hostOrigin } },
                         modifier = Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { hostOrigin = it.positionInRoot() },
@@ -180,36 +158,23 @@ fun App(settings: SettingsStore) {
                 TopProgressiveBlur(backdropAll, Modifier.align(Alignment.TopCenter))
 
                 val onPaper = tab == 2
-                val contentColor = if (onPaper) Color(0xFF201C15) else if (dark) Color.White else Color(0xFF101828)
-                LiquidBottomTabs(
-                    selectedTabIndex = { tab },
-                    onTabSelected = { tab = it },
-                    backdrop = backdropAll,
-                    tabsCount = tabs.size,
-                    dark = dark && !onPaper,
-                    accentColor = accent,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 36.dp, vertical = 16.dp)
-                        .onGloballyPositioned { barBounds = it.boundsInRoot() }
-                ) {
-                    tabs.forEachIndexed { index, item ->
-                        LiquidBottomTab({ tab = index }) {
-                            Box(
-                                Modifier
-                                    .size(28.dp)
-                                    .paint(
-                                        painterResource(if (tab == index) item.iconFillRes else item.iconRes),
-                                        colorFilter = ColorFilter.tint(contentColor)
-                                    )
-                            )
-                            BasicText(
-                                item.label,
-                                style = TextStyle(contentColor, 11.sp)
-                            )
-                        }
-                    }
+                val compact = remember { mutableFloatStateOf(0f) }
+                ProvideUserGlass(dark && !onPaper, accent) {
+                    GlasmioNavigationBar(
+                        items = tabs,
+                        selectedKey = tab,
+                        onSelected = { tab = it },
+                        onExpand = { compact.floatValue = 0f },
+                        compactProgress = compact,
+                        compactSize = 48.dp,
+                        backdrop = backdropAll,
+                        onItemBoundsChanged = { key, bounds -> tabCenters[key] = bounds.center },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .fillMaxWidth()
+                    )
                 }
 
                 // مستعرض الصور المدمج: شاشة كاملة فوق كل شي (حتى الشريط السفلي)
@@ -220,6 +185,7 @@ fun App(settings: SettingsStore) {
 
                 // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
                 ThemeRevealOverlay(themeReveal)
+            }
             }
             }
         }

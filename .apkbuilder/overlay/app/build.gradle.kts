@@ -5,11 +5,11 @@ plugins {
 
 android {
     namespace = "com.xezn.imageresizer"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        applicationId = "com.xezn.imageresizer"
-        minSdk = 29
+        applicationId = "com.xezn.imageresizer.glass"
+        minSdk = 31
         targetSdk = 36
         // كل بناء ياخذ versionCode أعلى من اللي قبله (دقائق منذ 1970)، فالتحديث ينزل فوق القديم دايماً
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
@@ -38,8 +38,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -68,7 +68,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
 
-    // Liquid Glass الحقيقية (نفس نسخة الـ catalog)
-    implementation("io.github.kyant0:backdrop:2.0.1")
-    implementation("io.github.kyant0:shapes:1.2.1")
+    // Liquid Glass: مكتبة Glasmio (محلية داخل مجلد glasmio)
+    implementation(project(":glasmio-ui"))
 }

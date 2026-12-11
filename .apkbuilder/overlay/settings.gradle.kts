@@ -14,3 +14,8 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ImageResizer"
 include(":app")
+
+listOf("glasmio-core", "glasmio-glass", "glasmio-icons", "glasmio-ui").forEach {
+    include(":$it")
+    project(":$it").projectDir = file("glasmio/$it")
+}

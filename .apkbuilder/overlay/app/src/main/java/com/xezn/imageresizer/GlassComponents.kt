@@ -1,11 +1,7 @@
 package com.xezn.imageresizer
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +18,13 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.glass.GlassSurface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,11 +36,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.drawBackdrop
+import io.github.neoruaa.glasmio.glass.render.effects.blur
+import io.github.neoruaa.glasmio.glass.render.effects.lens
+import io.github.neoruaa.glasmio.glass.render.effects.vibrancy
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
@@ -65,7 +68,27 @@ fun Modifier.glassCard(ui: UiCtx, radius: Dp = 26.dp): Modifier = this
         onDrawSurface = { drawRect(ui.glassSurface) }
     )
 
-/** زر Liquid Glass ملوّن (مثل LiquidButton في الـ catalog) */
+/** يطبق إعدادات المستخدم (الشفافية والضبابية) على مكونات Glasmio */
+@Composable
+fun ProvideUserGlass(dark: Boolean, accent: Color, content: @Composable () -> Unit) {
+    val glass = LocalGlass.current
+    val base = defaultGlassColors(dark, accent)
+    val k = glass.tintScale
+    val colors = base.copy(
+        container = base.container.copy(alpha = (base.container.alpha * k).coerceIn(0.12f, 1f)),
+        prominentContainer = base.prominentContainer.copy(
+            alpha = (base.prominentContainer.alpha * k).coerceIn(0.12f, 1f)
+        )
+    )
+    CompositionLocalProvider(
+        LocalGlassColors provides colors,
+        // الافتراضي 1/3 يعطي 0.5 (القيمة الأصلية للمكتبة)
+        LocalGlassAppearance provides GlassAppearance(glassDiffusion = (glass.blur * 1.5f).coerceIn(0f, 1f)),
+        content = content
+    )
+}
+
+/** زر Liquid Glass من Glasmio (بتوهج وحركة الضغط مالتها) */
 @Composable
 fun GlassButton(
     text: String,
@@ -76,49 +99,28 @@ fun GlassButton(
     onClick: () -> Unit
 ) {
     val glass = LocalGlass.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
-        label = "buttonScale"
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .drawBackdrop(
-                backdrop = ui.backdrop,
-                shape = { Capsule() },
-                effects = {
-                    vibrancy()
-                    val bl = 6f.dp.toPx() * glass.blur
-                    if (bl > 0.3f) blur(bl)
-                    val ls = glass.lensScale
-                    if (ls > 0.02f) lens(12f.dp.toPx() * ls, 24f.dp.toPx() * ls)
-                },
-                layerBlock = {
-                    scaleX = scale
-                    scaleY = scale
-                },
-                onDrawSurface = { drawRect(tint.copy(alpha = (0.75f * glass.tintScale).coerceIn(0.12f, 1f))) }
+    ProvideUserGlass(ui.dark, tint) {
+        GlassSurface(
+            modifier = modifier
+                .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+                .height(54.dp),
+            backdrop = ui.backdrop,
+            shape = Capsule(),
+            emphasis = GlassEmphasis.Prominent,
+            enabled = enabled,
+            refractionHeight = 12.dp * glass.lensScale,
+            refractionAmount = 24.dp * glass.lensScale,
+            onClick = onClick
+        ) {
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 18.dp)
             )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            )
-            .height(54.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 18.dp)
-        )
+        }
     }
 }
 
