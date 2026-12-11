@@ -1,7 +1,5 @@
 package com.xezn.imageresizer
 
-import io.github.neoruaa.glasmio.ui.LocalNavigationGlassTuning
-import io.github.neoruaa.glasmio.ui.NavigationGlassTuning
 import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -179,15 +177,7 @@ fun App(settings: SettingsStore) {
                         isDark = barDark,
                         colorScheme = remember(barDark, accent) { glasmioColorScheme(barDark, accent) }
                     ) {
-                        // الشريط يتأثر بسلايدرات الشفافية والضبابية والانكسار
-                        val barTuning = remember(glassStyle) {
-                            NavigationGlassTuning(
-                                blurDp = { glassStyle.blurDp },
-                                lensScale = { glassStyle.lensScale },
-                                surfaceAlpha = { glassStyle.surfaceAlpha }
-                            )
-                        }
-                        CompositionLocalProvider(LocalNavigationGlassTuning provides barTuning) {
+                        // الشريط يستخدم مادة Glasmio الأصلية، وما يتأثر بسلايدرات الشفافية والضبابية والانكسار
                         GlasmioBackdropProvider(glasmioBackdrop) {
                             GlasmioNavigationBar(
                                 items = tabs,
@@ -202,7 +192,6 @@ fun App(settings: SettingsStore) {
                                     .navigationBarsPadding()
                                     .padding(horizontal = 20.dp, vertical = 16.dp)
                             )
-                        }
                         }
                     }
                 }

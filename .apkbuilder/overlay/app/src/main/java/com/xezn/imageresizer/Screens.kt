@@ -944,7 +944,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
-        Section(c, ui, footer = "تتحكم بالشريط السفلي والأزرار الزجاجية، وتشوف التغيير مباشرة وأنت تسحب.") {
+        Section(c, ui, footer = "تتحكم بالأزرار والبطاقات الزجاجية، وتشوف التغيير مباشرة وأنت تسحب.") {
             GlassSliderRow(
                 ui = ui,
                 title = "الشفافية",

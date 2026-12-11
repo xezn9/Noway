@@ -8,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
  *  - الضبابية: قوة الـ blur للي وراه
  *  - الانكسار: قوة العدسة اللي تثني الخلفية عند الحواف
  * القيم الافتراضية تعطي نفس شكل التطبيق قبل ما نضيف الخيار.
+ * ملاحظة: الشريط السفلي (Glasmio) ما يتأثر بهذي الإعدادات، يستخدم مادته الأصلية.
  * الخصائص تقرأ الـ state مباشرة، فتنقرأ داخل الرسم فقط (السحب ما يعيد تركيب الواجهة كلها).
  */
 class GlassStyle(private val store: SettingsStore?) {
@@ -21,7 +22,7 @@ class GlassStyle(private val store: SettingsStore?) {
     /** مضاعف العدسة (الافتراضي 1x) */
     val lensScale: Float get() = refraction * 2f
 
-    /** شفافية طبقة لون الشريط (الافتراضي 0.4) */
+    /** شفافية طبقة لون البطاقات والأزرار (الافتراضي 0.4) */
     val surfaceAlpha: Float get() = 0.8f * (1f - transparency)
 
     /** مضاعف كثافة لون الأزرار (الافتراضي 1x) */
