@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -115,13 +117,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val IconBgRes = listOf(
-    R.drawable.ic_icon_bg_0, R.drawable.ic_icon_bg_1, R.drawable.ic_icon_bg_2,
-    R.drawable.ic_icon_bg_3, R.drawable.ic_icon_bg_4, R.drawable.ic_icon_bg_5
-)
-private val IconFgRes = listOf(
-    R.drawable.ic_icon_fg_0, R.drawable.ic_icon_fg_1, R.drawable.ic_icon_fg_2,
-    R.drawable.ic_icon_fg_3, R.drawable.ic_icon_fg_4, R.drawable.ic_icon_fg_5
+private val IconArtRes = listOf(
+    R.drawable.ic_icon_art_0, R.drawable.ic_icon_art_1, R.drawable.ic_icon_art_2,
+    R.drawable.ic_icon_art_3, R.drawable.ic_icon_art_4
 )
 
 private fun toast(ctx: Context, msg: String) {
@@ -1576,17 +1574,26 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                                 toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
                             }
                     ) {
-                        // نفس الأيقونة الحقيقية: الخلفية + الرمز (الجزء الظاهر من الأيقونة التكيّفية هو الوسط)
-                        Image(
-                            painter = painterResource(IconBgRes[i]),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize().scale(1.5f)
-                        )
-                        Image(
-                            painter = painterResource(IconFgRes[i]),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize().scale(1.5f)
-                        )
+                        // الصورة المنزّلة من GitHub إذا جهزت، وإلا النسخة الصغيرة المدمجة
+                        val remote by produceState<ImageBitmap?>(null, IconArt.ready, i) {
+                            value = if (IconArt.ready) {
+                                withContext(Dispatchers.IO) { IconArt.load(ctx, i) }?.asImageBitmap()
+                            } else null
+                        }
+                        val bmp = remote
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(IconArtRes[i]),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }

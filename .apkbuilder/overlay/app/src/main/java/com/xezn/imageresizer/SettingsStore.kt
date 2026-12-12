@@ -22,9 +22,10 @@ val AccentColors: List<Color> = listOf(
     Color(0xFFE5E7EB), Color(0xFFFACC15)
 )
 
+/** عدد الأيقونات: 0 الاسفنجية (الأساسية)، 1 الوردية الزجاجية، 2 البكسل، 3 الحمراء، 4 السوداء. بس الطول يُستخدم. */
 val IconBackgrounds: List<Color> = listOf(
-    Color(0xFF2D6BFF), Color(0xFF7C3AED), Color(0xFF10B981),
-    Color(0xFFF97316), Color(0xFFEC4899), Color(0xFF111827)
+    Color(0xFF0A14B8), Color(0xFFF08A9C), Color(0xFF2E8BFF),
+    Color(0xFFB80000), Color(0xFF111111)
 )
 
 data class ExportPrefs(
@@ -70,6 +71,12 @@ class SettingsStore(context: Context) {
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
+
+    init {
+        // التحديث من النسخة القديمة (6 أيقونات): لو المحفوظ كان خارج الخمس الجديدات، فعّل أقرب أيقونة صالحة
+        // عشان ما يختفي التطبيق من الشاشة الرئيسية.
+        if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) updateIcon(iconIndex)
+    }
     var refraction by mutableFloatStateOf(prefs.getFloat("glass_refraction", 0.5f))
         private set
     var blurLevel by mutableFloatStateOf(prefs.getFloat("glass_blur", 1f / 3f))

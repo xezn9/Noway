@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         // تنزيل إطارات حركة صفحة التواصل (مرة وحدة، ويكمل من وين وقف إذا انقطع)
         KvFrames.start(applicationContext)
+        // تنزيل صور الأيقونات الخمس (مرة وحدة) لمعاينتها في الإعدادات
+        IconArt.start(applicationContext)
         val settings = SettingsStore(this)
         setContent { App(settings) }
     }
