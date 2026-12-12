@@ -63,6 +63,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -574,12 +575,21 @@ class LiquidMenuRequest(
     val key: Any,
     /** حدود النص + السهمين بإحداثيات root (بدون هوامش) */
     val anchor: Rect,
-    val options: () -> List<String>,
-    val selected: () -> Int,
-    val onSelect: (Int) -> Unit,
+    val options: () -> List<String> = { emptyList() },
+    val selected: () -> Int = { -1 },
+    val onSelect: (Int) -> Unit = {},
     /** نفس مظهر النص في الصف بالضبط، يُرسم فوق الـ pill ويذوب مع الحركة */
     val anchorContent: @Composable () -> Unit,
-)
+    /**
+     * قائمة بمحتوى مخصص (شبكة ألوان، سلايدرات...) بدل قائمة النصوص: [contentSize] حجم القائمة النهائي،
+     * و[content] يرسم محتواها (يستقبل دالة الإغلاق). نفس انيميشن LiquidMenuMorph بالضبط.
+     */
+    val contentSize: DpSize? = null,
+    val content: (@Composable (close: () -> Unit) -> Unit)? = null,
+) {
+    /** عدد العناصر اللي تظهر بالتتابع: المحتوى المخصص يطلع ككتلة وحدة. */
+    internal val itemCount: Int get() = if (content != null) 1 else options().size
+}
 
 /**
  * سرعة التشغيل: 1.0 = سرعة الفيديو الأصلية. أكبر = أبطأ (الأرقام داخل الـ keyframes ما تتغير،
@@ -656,7 +666,7 @@ class LiquidMenuState(private val scope: CoroutineScope) {
                 val now = currentFrame()
                 val nb = now.body ?: return
                 val tc = bestMatch(CLOSE_BOX, 0f, BODY_GONE_T, nb)
-                val n = request?.options()?.size ?: 0
+                val n = request?.itemCount ?: 0
                 val frozen = FloatArray(n) { itemP(t, it, n) }
                 start(Phase.Closing, tc, makeResidual(now, Phase.Closing, tc), null, frozen, null, tc)
             }
@@ -814,9 +824,18 @@ private fun MorphOverlay(
                 val hPad = H_PAD.dp.toPx()
                 val margin = 12.dp.toPx()
                 val style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                val widest = options.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
-                val w = max(widest + 2f * hPad, 150.dp.toPx())
-                val h = options.size * rowH + 2f * vPad
+                val cs = req.contentSize
+                val w: Float
+                val h: Float
+                if (req.content != null && cs != null) {
+                    // محتوى مخصص: الحجم يجي من الطلب (والعرض ما يتعدى الشاشة)
+                    w = min(cs.width.toPx(), screen.width - 2f * margin)
+                    h = cs.height.toPx()
+                } else {
+                    val widest = options.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
+                    w = max(widest + 2f * hPad, 150.dp.toPx())
+                    h = options.size * rowH + 2f * vPad
+                }
 
                 // النص بإحداثيات الـ overlay + هوامش عشان الـ pill يكون أكبر شوي من النص
                 val b = req.anchor.translate(-origin.x, -origin.y)
@@ -954,9 +973,12 @@ private fun MorphOverlay(
                 // Hyper Emerge (PushMorph): كل خيار يطلع لحاله بعد اللي قبله، من النص نفسه:
                 // صغير وضبابي ومزاح باتجاه النص، وينزلق لمكانه وهو يتحدد (680ms SETTLE، تأخير 38ms بين الخيارات)
                 val frozen = state.frozenItems
+                val itemCount = req.itemCount
+                val customBlock = req.content != null
                 val fx: ((Int) -> ItemFx)? = if (opening || frozen != null) { i ->
-                    val p = if (opening) state.itemP(t, i, options.size) else frozen!!.getOrElse(i) { 1f }
-                    val rowCy = cy - geo.h / 2f + with(density) { V_PAD.dp.toPx() + ROW_H.dp.toPx() * (i + 0.5f) }
+                    val p = if (opening) state.itemP(t, i, itemCount) else frozen!!.getOrElse(i) { 1f }
+                    val rowCy = if (customBlock) cy
+                    else cy - geo.h / 2f + with(density) { V_PAD.dp.toPx() + ROW_H.dp.toPx() * (i + 0.5f) }
                     val maxDy = with(density) { 180.dp.toPx() }
                     ItemFx(
                         p,
@@ -979,7 +1001,7 @@ private fun MorphOverlay(
                             }
                         }
                 ) {
-                    MenuItems(req, textColor, accent, noRipple, contentDir, fx = fx, onPick = {})
+                    MenuItems(req, textColor, accent, noRipple, contentDir, fx = fx, onPick = {}, onClose = {})
                 }
             }
         }
@@ -1013,10 +1035,14 @@ private fun MorphOverlay(
                         shape = BoxShape(0f, 0f, geo.w, geo.h, geo.finalRadius)
                     }
             ) {
-                MenuItems(req, textColor, accent, noRipple, contentDir) { i ->
-                    req.onSelect(i)
-                    state.close()
-                }
+                MenuItems(
+                    req, textColor, accent, noRipple, contentDir,
+                    onPick = { i ->
+                        req.onSelect(i)
+                        state.close()
+                    },
+                    onClose = { state.close() }
+                )
             }
         }
     }
@@ -1049,9 +1075,36 @@ private fun MenuItems(
     dir: LayoutDirection,
     fx: ((Int) -> ItemFx)? = null,
     onPick: (Int) -> Unit,
+    onClose: () -> Unit = {},
 ) {
     val options = req.options()
     val selected = req.selected()
+    val custom = req.content
+    if (custom != null) {
+        // محتوى مخصص: كتلة وحدة تطلع بنفس حركة الخيارات (Hyper Emerge) وتاخذ لمستها بنفسها
+        CompositionLocalProvider(LocalLayoutDirection provides dir) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val f = fx?.invoke(0)
+                        if (f != null) {
+                            alpha = min(1f, f.p * 1.8f)
+                            translationX = f.dx
+                            translationY = f.dy
+                            val sc = 0.84f + 0.16f * f.p
+                            scaleX = sc
+                            scaleY = sc
+                            val q = 1f - f.p
+                            renderEffect = blurEffect(16.dp.toPx() * q * q)
+                        }
+                    }
+                    // الفراغات داخل القائمة ما تسكّرها: اللمسة تنبلع هنا (السلايدرات والألوان لها لمستها)
+                    .pointerInput(Unit) { detectTapGestures { } }
+            ) { custom(onClose) }
+        }
+        return
+    }
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
     Column(Modifier.fillMaxSize().padding(vertical = V_PAD.dp)) {
         options.forEachIndexed { i, label ->

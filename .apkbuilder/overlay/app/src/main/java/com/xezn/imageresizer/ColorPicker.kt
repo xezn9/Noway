@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -178,4 +179,88 @@ fun ColumnScope.CustomAccentRows(ui: UiCtx, settings: SettingsStore) {
         ui, "السطوع", (v * 100f).roundToInt(), v,
         Brush.horizontalGradient(listOf(Color.Black, hsvColor(h, s, 1f))), current
     ) { settings.updateCustomAccent(v = it) }
+}
+
+/** دائرة معاينة اللون على طرف الصف (مع حلقة لما يكون هو المختار). */
+@Composable
+fun AccentDot(ui: UiCtx, color: Color, selected: Boolean) {
+    Box(
+        Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(
+                if (selected) 3.dp else 1.dp,
+                if (selected) ui.text else Color.White.copy(alpha = 0.3f),
+                CircleShape
+            )
+    )
+}
+
+/** محتوى قائمة "لون الأزرار": شبكة الألوان الجاهزة (7 بكل صف). الاختيار يطبّق اللون ويسكّر القائمة. */
+@Composable
+fun AccentGridMenuContent(ui: UiCtx, settings: SettingsStore, onPicked: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        AccentColors.chunked(7).forEachIndexed { rowIndex, rowColors ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                rowColors.forEachIndexed { colIndex, col ->
+                    val index = rowIndex * 7 + colIndex
+                    val selected = !settings.customAccent && settings.accentIndex == index
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(col)
+                            .border(
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) ui.text else Color.White.copy(alpha = 0.3f),
+                                CircleShape
+                            )
+                            .clickable {
+                                settings.updateAccent(index)
+                                onPicked()
+                            }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** محتوى قائمة "لون مخصص": سلايدرات الدرجة والتشبّع والسطوع (التغيير ينطبق مباشرة والقائمة تبقى مفتوحة). */
+@Composable
+fun CustomAccentMenuContent(ui: UiCtx, settings: SettingsStore) {
+    val h = settings.accentHue
+    val s = settings.accentSat
+    val v = settings.accentVal
+    val current = hsvColor(h, s, v)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.SpaceEvenly
+    ) {
+        val hueBrush = Brush.horizontalGradient((0..6).map { hsvColor(it * 60f, 1f, 1f) })
+        ColorSliderRow(
+            ui, "الدرجة", (h / 360f * 100f).roundToInt(), h / 360f, hueBrush, current
+        ) { settings.updateCustomAccent(h = it * 360f) }
+
+        IosDivider(ui, withIcon = false)
+        ColorSliderRow(
+            ui, "التشبّع", (s * 100f).roundToInt(), s,
+            Brush.horizontalGradient(listOf(hsvColor(h, 0f, v), hsvColor(h, 1f, v))), current
+        ) { settings.updateCustomAccent(s = it) }
+
+        IosDivider(ui, withIcon = false)
+        ColorSliderRow(
+            ui, "السطوع", (v * 100f).roundToInt(), v,
+            Brush.horizontalGradient(listOf(Color.Black, hsvColor(h, s, 1f))), current
+        ) { settings.updateCustomAccent(v = it) }
+    }
 }

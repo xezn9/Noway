@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
@@ -1028,43 +1029,33 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
-        Section(c, ui) {
-            IosRow(ui, "لون الأزرار", icon = R.drawable.ic_row_palette, iconBg = IosColors.Orange)
-            IosDivider(ui)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AccentColors.chunked(7).forEachIndexed { rowIndex, rowColors ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        rowColors.forEachIndexed { colIndex, col ->
-                            val index = rowIndex * 7 + colIndex
-                            val selected = !settings.customAccent && settings.accentIndex == index
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(col)
-                                    .border(
-                                        if (selected) 3.dp else 1.dp,
-                                        if (selected) ui.text else Color.White.copy(alpha = 0.3f),
-                                        CircleShape
-                                    )
-                                    .clickable { settings.updateAccent(index) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
+        // لون الأزرار + اللون المخصص: زرين عاديين، كل واحد يفتح قائمة بانيميشن LiquidMenuMorph
         Section(c, ui, footer = "اسحب لأي لون تريده، والتغيير ينطبق على التطبيق كله مباشرة.") {
-            CustomAccentRows(ui, settings)
+            IosPanelMenuRow(
+                ui = ui,
+                title = "لون الأزرار",
+                contentSize = DpSize(320.dp, 208.dp),
+                icon = R.drawable.ic_row_palette,
+                iconBg = IosColors.Orange,
+                anchor = { AccentDot(ui, AccentColors[settings.accentIndex], selected = !settings.customAccent) },
+                panel = { close -> AccentGridMenuContent(ui, settings, onPicked = close) }
+            )
+            IosDivider(ui)
+            IosPanelMenuRow(
+                ui = ui,
+                title = "لون مخصص",
+                contentSize = DpSize(320.dp, 262.dp),
+                icon = R.drawable.ic_row_palette,
+                iconBg = IosColors.Pink,
+                anchor = {
+                    AccentDot(
+                        ui,
+                        hsvColor(settings.accentHue, settings.accentSat, settings.accentVal),
+                        selected = settings.customAccent
+                    )
+                },
+                panel = { CustomAccentMenuContent(ui, settings) }
+            )
         }
     }
 }

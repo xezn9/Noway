@@ -44,6 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xezn.imageresizer.anim.LiquidMenuRequest
@@ -223,6 +224,61 @@ fun IosMenuRow(
                         selected = { curSelected },
                         onSelect = { curOnSelect(it) },
                         anchorContent = anchorContent
+                    )
+                )
+            }
+        }
+    ) {
+        Box(
+            Modifier
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .graphicsLayer { alpha = if (hidden) 0f else 1f }
+        ) { anchorContent() }
+    }
+}
+
+/**
+ * صف زر يفتح قائمة بمحتوى مخصص (شبكة ألوان، سلايدرات...) بنفس انيميشن LiquidMenuMorph:
+ * الـ [anchor] (معاينة صغيرة + سهمين) يتحول لقطرة ثم لقائمة بحجم [contentSize]،
+ * وعند الإغلاق ترجع القائمة وتذوب داخله. [panel] يستقبل دالة الإغلاق.
+ */
+@Composable
+fun IosPanelMenuRow(
+    ui: UiCtx,
+    title: String,
+    contentSize: DpSize,
+    anchor: @Composable () -> Unit,
+    panel: @Composable (close: () -> Unit) -> Unit,
+    icon: Int? = null,
+    iconBg: Color = Color.Gray
+) {
+    val menu = LocalLiquidMenu.current
+    val key = remember { Any() }
+    val curAnchor by rememberUpdatedState(anchor)
+    val curPanel by rememberUpdatedState(panel)
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+
+    // نفس مظهر الطرف بالضبط: يُستخدم في الصف وفي الـ overlay
+    val anchorContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            curAnchor()
+            IosChevron(ui, upDown = true)
+        }
+    }
+    val hidden = menu != null && menu.activeKey == key
+
+    IosRow(
+        ui, title, icon = icon, iconBg = iconBg,
+        onClick = {
+            val b = bounds
+            if (menu != null && b != null) {
+                menu.open(
+                    LiquidMenuRequest(
+                        key = key,
+                        anchor = b,
+                        anchorContent = anchorContent,
+                        contentSize = contentSize,
+                        content = { close -> curPanel(close) }
                     )
                 )
             }
