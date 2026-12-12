@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.drawBackdrop
+import io.github.neoruaa.glasmio.glass.render.effects.blur
+import io.github.neoruaa.glasmio.glass.render.effects.lens
+import io.github.neoruaa.glasmio.glass.render.effects.vibrancy
+import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
+import io.github.neoruaa.glasmio.glass.render.shadow.Shadow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -599,6 +607,12 @@ class LiquidMenuRequest(
  */
 private const val TIME_SCALE = 1.5f
 
+/**
+ * كثافة لون القوائم الزجاجية (شبكة الألوان واللون المخصص). نفس لون القائمة القديم بالضبط:
+ * 1 = صلب تماماً، وكلما قلّلته تبين الخلفية أكثر من ورا الزجاج.
+ */
+private const val GLASS_TINT = 0.68f
+
 /** الخيارات الظاهرة وقت قلب الإغلاق إلى فتح: تبدأ من شفافيتها الحالية وتذوب باتجاه حركة الظهور العادية. */
 internal class ItemCarry(val c: Float, val start: Float)
 
@@ -728,6 +742,8 @@ fun LiquidMenuHost(
     accent: Color,
     textColor: Color,
     modifier: Modifier = Modifier,
+    /** خلفية Glasmio اللي تنعكس بزجاج القوائم ذات المحتوى المخصص (null = قوائم صلبة). */
+    glassBackdrop: Backdrop? = null,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -739,7 +755,7 @@ fun LiquidMenuHost(
             content()
             val req = state.request
             if (req != null && state.phase != Phase.Closed) {
-                MorphOverlay(state, req, dark, accent, textColor)
+                MorphOverlay(state, req, dark, accent, textColor, glassBackdrop)
             }
         }
     }
@@ -795,6 +811,7 @@ private fun MorphOverlay(
     dark: Boolean,
     accent: Color,
     textColor: Color,
+    glassBackdrop: Backdrop?,
 ) {
     val density = LocalDensity.current
     // التطبيق RTL، لكن كل حسابات الـ overlay بإحداثيات مطلقة (left/top بالبكسل). في RTL الـ Box يبدأ من اليمين
@@ -902,6 +919,41 @@ private fun MorphOverlay(
                 .pointerInput(geo) { detectTapGestures { p -> state.tap(pillHit.contains(p)) } }
         )
 
+        // الزجاج بس للقوائم ذات المحتوى المخصص (شبكة الألوان + اللون المخصص)
+        val glass = glassBackdrop?.takeIf { req.content != null }
+        // وقت الإغلاق: الزجاج يتحول للون الصلب قبل ما يبدأ دمج الـ goo (الدمج ما يشتغل على لون شفاف)
+        val glassK = when {
+            glass == null -> 0f
+            state.phase == Phase.Closing -> 1f - smooth01((t - 0.04f) / 0.05f)
+            else -> 1f
+        }
+
+        // جسم القائمة الزجاجي (Liquid Glass من Glasmio): يتحرك مع نفس حدود الانيميشن
+        if (glass != null && body != null && glassK > 0.01f) {
+            val bodyShape = RoundedCornerShape(bodyR)
+            Box(
+                Modifier
+                    .absoluteOffset { IntOffset(body[0].roundToInt(), body[1].roundToInt()) }
+                    .size(
+                        with(density) { (body[2] - body[0]).coerceAtLeast(0f).toDp() },
+                        with(density) { (body[3] - body[1]).coerceAtLeast(0f).toDp() },
+                    )
+                    .drawBackdrop(
+                        backdrop = glass,
+                        shape = { bodyShape },
+                        effects = {
+                            vibrancy(1.5f)
+                            blur(10.dp.toPx())
+                            val edge = min(20.dp.toPx(), size.minDimension / 2f)
+                            lens(edge, edge * 2f)
+                        },
+                        highlight = { Highlight(alpha = 0.7f * glassK) },
+                        shadow = { Shadow(radius = 24.dp, color = Color.Black.copy(alpha = 0.35f), alpha = glassK) },
+                        onDrawSurface = { drawRect(bodyColor.copy(alpha = GLASS_TINT)) },
+                    )
+            )
+        }
+
         // 1) الـ pill + جسم القائمة (الـ goo يدمجهم وقت الإغلاق)
         Canvas(
             Modifier.fillMaxSize().graphicsLayer {
@@ -917,9 +969,9 @@ private fun MorphOverlay(
                     Offset(p[0], p[1]), Size(w, h), CornerRadius(min(w, h) / 2f),
                 )
             }
-            body?.let { b ->
+            body?.takeIf { glassK < 0.99f }?.let { b ->
                 drawRoundRect(
-                    bodyColor,
+                    bodyColor.copy(alpha = 1f - glassK),
                     Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), CornerRadius(bodyR),
                 )
             }
@@ -1022,7 +1074,7 @@ private fun MorphOverlay(
                     )
                 }
                 pill?.takeIf { fr.pillShape }?.let { p -> rim(p, min(p[2] - p[0], p[3] - p[1]) / 2f, fr.pillAlpha * rimV * pillFade) }
-                body?.let { b -> rim(b, bodyR, rimV) }
+                body?.let { b -> rim(b, bodyR, rimV * (1f - glassK)) }
             }
         }
 

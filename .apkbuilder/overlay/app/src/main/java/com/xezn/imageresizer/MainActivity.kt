@@ -130,7 +130,9 @@ fun App(settings: SettingsStore) {
                 dark = dark,
                 accent = accent,
                 textColor = if (dark) Color.White else Color(0xFF101828),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                // قوائم الألوان تاخذ زجاج Glasmio
+                glassBackdrop = glasmioBackdrop
             ) {
             Box(
                 Modifier
