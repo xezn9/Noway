@@ -841,7 +841,8 @@ fun openLink(ctx: Context, url: String) {
 fun ContactScreen(ui: UiCtx, revealBase: Int) {
     // واجهة التواصل بتصميم KV Freight (KvContact.kt): تيليجرام @xezn9 وتيك توك @xezn99
     val ctx = LocalContext.current
-    KvContact(revealBase, ui.accent, ui.dark) { url -> openLink(ctx, url) }
+    // صفحة التواصل تعكس وضع التطبيق: التطبيق فاتح = صفحة داكنة، والتطبيق داكن = صفحة فاتحة
+    KvContact(revealBase, ui.accent, !ui.dark) { url -> openLink(ctx, url) }
 }
 
 /** تبويب "الصيغة": فارغ مؤقتاً */

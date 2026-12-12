@@ -205,10 +205,13 @@ object KvCopy {
  * ألوان الصفحة حسب وضع التطبيق (الداكن/الفاتح). الفاتح = التصميم الأصلي كما هو،
  * والداكن = نفس التصميم بخلفية داكنة ونصوص فاتحة.
  */
+/** خلفية صفحة التواصل بالنسخة الداكنة (تُستخدم أيضاً لخلفية الورقة السفلية) */
+val KvDarkPaper = Color(0xFF242428)
+
 @Stable
 private class KvPal(val dark: Boolean) {
-    /** خلفية الصفحة (كانت أبيض ثابت) */
-    val paper: Color = if (dark) Color(0xFF1C1C1E) else Color.White
+    /** خلفية الصفحة */
+    val paper: Color = if (dark) KvDarkPaper else Color.White
     val ink: Color = if (dark) Color(0xFFF2F2F4) else Color(0xFF111111)
     val lede: Color = if (dark) Color(0xFFA9ADB8) else Color(0xFF5D6270)
     val grey: Color = if (dark) Color(0xFF8E929D) else Color(0xFF6B6F78)
@@ -220,25 +223,19 @@ private class KvPal(val dark: Boolean) {
 }
 private val LocalPal = compositionLocalOf { KvPal(false) }
 
-/** مصفوفة تقلب إطار الفيديو (خلفية بيضا) للوضع الداكن: invert + hue-rotate 180 وتخلي الأبيض = لون الخلفية */
-private fun darkFrameMatrix(bg: Color): FloatArray {
-    val h = arrayOf(
-        floatArrayOf(-.574f, 1.430f, .144f),
-        floatArrayOf(.426f, .430f, .144f),
-        floatArrayOf(.426f, 1.430f, -.856f)
+/**
+ * مصفوفة تشيل الخلفية البيضا من إطار الفيديو (تحوّلها لشفاف) وتخلي ألوان العربة والشاحنة والحاويات
+ * على أصلها بدون أي قلب ألوان. الخلفية الداكنة تبان من تحتها.
+ * الشفافية: بكسل أفتح من 252 (بالإضاءة) = شفاف تماماً، وأغمق من 232 = ظاهر تماماً.
+ */
+private fun keyOutWhiteMatrix(): FloatArray {
+    val k = 255f / 20f
+    return floatArrayOf(
+        1f, 0f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f, 0f,
+        0f, 0f, 1f, 0f, 0f,
+        -k * .30f, -k * .59f, -k * .11f, 0f, k * 252f
     )
-    val top = .93f
-    val b = floatArrayOf(bg.red, bg.green, bg.blue)
-    val m = FloatArray(20)
-    for (r in 0..2) {
-        val k = -(top - b[r])
-        m[r * 5] = k * h[r][0]
-        m[r * 5 + 1] = k * h[r][1]
-        m[r * 5 + 2] = k * h[r][2]
-        m[r * 5 + 4] = top * 255f
-    }
-    m[18] = 1f
-    return m
 }
 /** نسبة ارتفاع الإطار اللي تبدأ عندها الأرضية السودا بأول إطار (للبوستر) */
 private const val POSTER_GROUND = .829f
@@ -1355,16 +1352,15 @@ private fun KvTrack(
         }
     }
     val framePaint = remember { android.graphics.Paint().apply { isFilterBitmap = true } }
-    // الوضع الداكن: الإطارات (خلفية بيضا) تنقلب لخلفية داكنة، والأرضية السودا تبقى كما هي
-    val darkMat = remember(pal) { darkFrameMatrix(pal.paper) }
-    val darkPaint = remember(pal) {
+    // النسخة الداكنة: نشيل الخلفية البيضا من الإطارات ونبقي ألوان العربة والشاحنة الأصلية
+    val keyPaint = remember {
         android.graphics.Paint().apply {
             isFilterBitmap = true
-            colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(darkMat))
+            colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(keyOutWhiteMatrix()))
         }
     }
-    val darkCf = remember(pal) {
-        androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(darkMat))
+    val keyCf = remember {
+        androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(keyOutWhiteMatrix()))
     }
     val poster = ImageBitmap.imageResource(R.drawable.kv_poster)
 
@@ -1404,34 +1400,17 @@ private fun KvTrack(
                     drawIntoCanvas {
                         val nc = it.nativeCanvas
                         val dst = RectF(l, t, l + w, t + h)
-                        if (pal.dark) {
-                            nc.save(); nc.clipRect(0f, 0f, vw, gy)
-                            nc.drawBitmap(bmp, null, dst, darkPaint)
-                            nc.restore()
-                            nc.save(); nc.clipRect(0f, gy, vw, sh)
-                            nc.drawBitmap(bmp, null, dst, framePaint)
-                            nc.restore()
-                        } else {
-                            nc.drawBitmap(bmp, null, dst, framePaint)
-                        }
+                        nc.drawBitmap(bmp, null, dst, if (pal.dark) keyPaint else framePaint)
                     }
                 } else {
                     val pSrc = androidx.compose.ui.unit.IntSize(poster.width, poster.height)
                     val pOff = androidx.compose.ui.unit.IntOffset(l.roundToInt(), t.roundToInt())
                     val pDst = androidx.compose.ui.unit.IntSize(w.roundToInt(), h.roundToInt())
                     if (pal.dark) {
-                        clipRect(0f, 0f, vw, gy) {
-                            drawImage(
-                                poster, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = pSrc,
-                                dstOffset = pOff, dstSize = pDst, colorFilter = darkCf
-                            )
-                        }
-                        clipRect(0f, gy, vw, sh) {
-                            drawImage(
-                                poster, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = pSrc,
-                                dstOffset = pOff, dstSize = pDst
-                            )
-                        }
+                        drawImage(
+                            poster, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = pSrc,
+                            dstOffset = pOff, dstSize = pDst, colorFilter = keyCf
+                        )
                     } else {
                         drawImage(
                             poster, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = pSrc,
@@ -1446,7 +1425,7 @@ private fun KvTrack(
                 val fs = 330f * u * d
                 giantPaint.textSize = fs
                 // الفاتح: رمادي فاتح بـ DARKEN. الداكن: رمادي أفتح من الخلفية بـ LIGHTEN ويتقصّ عند الأرضية
-                giantPaint.color = if (pal.dark) android.graphics.Color.rgb(0x2E, 0x2E, 0x34) else android.graphics.Color.rgb(0xE9, 0xE9, 0xE9)
+                giantPaint.color = if (pal.dark) android.graphics.Color.rgb(0x36, 0x36, 0x3D) else android.graphics.Color.rgb(0xE9, 0xE9, 0xE9)
                 giantPaint.blendMode = if (pal.dark) android.graphics.BlendMode.LIGHTEN else android.graphics.BlendMode.DARKEN
                 val gw = giantPaint.measureText(KvCopy.GIANT.uppercase())
                 val tx = vw - r * (gw + vw)

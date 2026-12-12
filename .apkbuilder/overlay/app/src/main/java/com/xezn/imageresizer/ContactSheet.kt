@@ -42,11 +42,11 @@ fun ContactOverlay(state: ContactState, ui: UiCtx) {
             visible = state.visible,
             onClose = { state.close() },
             onDismissed = { if (!state.visible) mounted = false },
-            // نفس خلفية صفحة التواصل حسب وضع التطبيق (داكن/فاتح)
-            background = if (ui.dark) Color(0xFF1C1C1E) else Color.White,
-            handleColor = if (ui.dark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.22f)
+            // الصفحة تعكس وضع التطبيق: التطبيق فاتح = ورقة داكنة، والتطبيق داكن = ورقة بيضا
+            background = if (ui.dark) Color.White else KvDarkPaper,
+            handleColor = if (ui.dark) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.28f)
         ) {
-            KvContact(300, ui.accent, ui.dark) { url -> openLink(ctx, url) }
+            KvContact(300, ui.accent, !ui.dark) { url -> openLink(ctx, url) }
         }
     }
 }
