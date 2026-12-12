@@ -3,6 +3,7 @@ package com.xezn.imageresizer
 import android.animation.ValueAnimator
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,6 +30,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -51,11 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import io.github.neoruaa.glasmio.glass.render.drawBackdrop
-import io.github.neoruaa.glasmio.glass.render.effects.blur
-import io.github.neoruaa.glasmio.glass.render.effects.lens
-import io.github.neoruaa.glasmio.glass.render.effects.vibrancy
-import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -390,27 +387,11 @@ fun ScaleWheel(
 @Composable
 private fun WheelTile(ui: UiCtx, label: String, sub: String, active: Boolean) {
     val shape = RoundedCornerShape(18.dp)
-    val glass = LocalGlass.current
     Row(
         modifier = Modifier
             .fillMaxSize()
-            // Liquid Glass من Glasmio بنفس لون البطاقة
-            .drawBackdrop(
-                backdrop = ui.glassBg,
-                shape = { shape },
-                effects = {
-                    vibrancy()
-                    val bl = glass.blurDp.dp.toPx()
-                    if (bl > 0.3f) blur(bl)
-                    val ls = glass.lensScale
-                    if (ls > 0.02f) lens(12.dp.toPx() * ls, 24.dp.toPx() * ls)
-                },
-                highlight = { Highlight(alpha = 0.8f) },
-                shadow = null,
-                onDrawSurface = {
-                    drawRect(ui.cardBg.copy(alpha = (glass.surfaceAlpha * 2.1f).coerceIn(0.15f, 1f)))
-                }
-            )
+            .clip(shape)
+            .background(ui.cardBg)
             .border(1.5.dp, if (active) ui.accent else Color.Transparent, shape)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically
