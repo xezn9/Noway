@@ -89,6 +89,8 @@ fun App(settings: SettingsStore) {
     val backdropBg = rememberLayerBackdrop()
     // خلفية الشريط السفلي (Glasmio) تسجّل نفس المحتوى، منفصلة عن backdrop حق باقي التطبيق
     val glasmioBackdrop = rememberGlasmioLayerBackdrop()
+    // الخلفية فقط (بدون البطاقات والأزرار) لزجاج Glasmio حق الأزرار والعجلة
+    val glasmioBg = rememberGlasmioLayerBackdrop()
 
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
     val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible || !settings.dotsBackground })
@@ -109,7 +111,7 @@ fun App(settings: SettingsStore) {
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
-            val uiForContent = UiCtx(backdropBg, dark, accent)
+            val uiForContent = UiCtx(backdropBg, dark, accent, glasmioBg)
             // أيقونات الشريط من مكتبة الأيقونات (SF Symbols)
             val tabs = remember {
                 listOf(
@@ -151,6 +153,8 @@ fun App(settings: SettingsStore) {
                             liveBg,
                             Modifier
                                 .fillMaxSize()
+                                .glassBackdropSource(glasmioBg)
+                                .trackBackdropPosition(glasmioBg)
                                 .layerBackdrop(backdropBg)
                         )
                     } else {
@@ -158,6 +162,8 @@ fun App(settings: SettingsStore) {
                         Box(
                             Modifier
                                 .fillMaxSize()
+                                .glassBackdropSource(glasmioBg)
+                                .trackBackdropPosition(glasmioBg)
                                 .background(if (dark) Color.Black else Color(0xFFF4F4F7))
                                 .layerBackdrop(backdropBg)
                         )

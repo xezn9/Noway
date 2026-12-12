@@ -40,11 +40,21 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.compositeOver
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.glass.GlassSurface
 
 class UiCtx(
     val backdrop: Backdrop,
     val dark: Boolean,
-    val accent: Color
+    val accent: Color,
+    /** خلفية زجاج Glasmio (الخلفية فقط) */
+    val glassBg: io.github.neoruaa.glasmio.glass.render.Backdrop
 ) {
     val text: Color get() = if (dark) Color.White else Color(0xFF101828)
     val subText: Color get() = if (dark) Color(0xFFB6BFD6) else Color(0xFF475467)
@@ -65,7 +75,7 @@ fun Modifier.glassCard(ui: UiCtx, radius: Dp = 26.dp): Modifier = this
         onDrawSurface = { drawRect(ui.glassSurface) }
     )
 
-/** زر Liquid Glass ملوّن (مثل LiquidButton في الـ catalog) */
+/** زر Liquid Glass من Glasmio (GlassSurface بمادته الأصلية وحركة الضغط)، بنفس لون الزر القديم. */
 @Composable
 fun GlassButton(
     text: String,
@@ -76,49 +86,42 @@ fun GlassButton(
     onClick: () -> Unit
 ) {
     val glass = LocalGlass.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
-        label = "buttonScale"
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .drawBackdrop(
-                backdrop = ui.backdrop,
-                shape = { Capsule() },
-                effects = {
-                    vibrancy()
-                    val bl = 6f.dp.toPx() * glass.blur
-                    if (bl > 0.3f) blur(bl)
-                    val ls = glass.lensScale
-                    if (ls > 0.02f) lens(12f.dp.toPx() * ls, 24f.dp.toPx() * ls)
-                },
-                layerBlock = {
-                    scaleX = scale
-                    scaleY = scale
-                },
-                onDrawSurface = { drawRect(tint.copy(alpha = (0.75f * glass.tintScale).coerceIn(0.12f, 1f))) }
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            )
-            .height(54.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 18.dp)
-        )
+    // اللون القديم كان tint شفاف فوق الخلفية، فنحسب نفس الناتج ونعطيه للزجاج
+    val color = tint.copy(alpha = (0.75f * glass.tintScale).coerceIn(0.12f, 1f))
+        .compositeOver(if (ui.dark) Color.Black else Color.White)
+
+    CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+        GlasmioTheme(
+            isDark = ui.dark,
+            colorScheme = remember(ui.dark, ui.accent) { glasmioColorScheme(ui.dark, ui.accent) }
+        ) {
+            GlasmioBackdropProvider(ui.glassBg) {
+                GlassSurface(
+                    modifier = modifier
+                        .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+                        .height(54.dp),
+                    backdrop = ui.glassBg,
+                    shape = Capsule(),
+                    navigationSurfaceColor = color,
+                    emphasis = GlassEmphasis.Prominent,
+                    enabled = enabled,
+                    // سلايدرات الضبابية والانكسار بالإعدادات تبقى تشتغل
+                    frostRadius = 6.dp * glass.blur,
+                    refractionHeight = 12.dp * glass.lensScale,
+                    refractionAmount = 24.dp * glass.lensScale,
+                    onClick = onClick,
+                ) {
+                    Text(
+                        text = text,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
