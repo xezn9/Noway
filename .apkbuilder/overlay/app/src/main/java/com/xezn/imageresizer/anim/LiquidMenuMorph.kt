@@ -608,7 +608,7 @@ class LiquidMenuRequest(
 private const val TIME_SCALE = 1.5f
 
 /**
- * كثافة لون القوائم الزجاجية (شبكة الألوان واللون المخصص). نفس لون القائمة القديم بالضبط:
+ * كثافة لون القوائم الزجاجية (كل القوائم). نفس لون القائمة القديم بالضبط:
  * 1 = صلب تماماً، وكلما قلّلته تبين الخلفية أكثر من ورا الزجاج.
  */
 private const val GLASS_TINT = 0.68f
@@ -742,7 +742,7 @@ fun LiquidMenuHost(
     accent: Color,
     textColor: Color,
     modifier: Modifier = Modifier,
-    /** خلفية Glasmio اللي تنعكس بزجاج القوائم ذات المحتوى المخصص (null = قوائم صلبة). */
+    /** خلفية Glasmio اللي تنعكس بزجاج كل القوائم (خيارات + محتوى مخصص). null = قوائم صلبة. */
     glassBackdrop: Backdrop? = null,
     content: @Composable () -> Unit,
 ) {
@@ -919,8 +919,8 @@ private fun MorphOverlay(
                 .pointerInput(geo) { detectTapGestures { p -> state.tap(pillHit.contains(p)) } }
         )
 
-        // الزجاج بس للقوائم ذات المحتوى المخصص (شبكة الألوان + اللون المخصص)
-        val glass = glassBackdrop?.takeIf { req.content != null }
+        // كل القوائم زجاج Glasmio: قوائم الخيارات (الصيغة، اسم الملف، مكان الحفظ، الوحدة) + قوائم المحتوى المخصص (الألوان)
+        val glass = glassBackdrop
         // وقت الإغلاق: الزجاج يتحول للون الصلب قبل ما يبدأ دمج الـ goo (الدمج ما يشتغل على لون شفاف)
         val glassK = when {
             glass == null -> 0f
