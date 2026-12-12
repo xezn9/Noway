@@ -32,6 +32,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -847,85 +851,299 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
 
 /* ------------------------------------------------------------------ */
 /*  تبويب 3: الصيغة (PNG / JPG / WebP)                                  */
+/*  تصميم مختلف عن باقي الشاشات: بطاقة صورة كبيرة، مفتاح منزلق، ومقاييس   */
 /* ------------------------------------------------------------------ */
 private val FormatKeys = listOf("PNG", "JPG", "WEBP")
 private val FormatLabels = listOf("PNG", "JPG", "WebP")
-private val FormatColors = listOf(IosColors.Purple, IosColors.Orange, IosColors.Green)
-private val FormatTitles = listOf("PNG — أعلى دقة", "JPG — جودة وحجم متوازنين", "WebP — أصغر حجم")
+private val FormatColors = listOf(Color(0xFFBF5AF2), Color(0xFFFF9F0A), Color(0xFF30D158))
+private val FormatTitles = listOf("أعلى دقة", "جودة وحجم متوازنين", "أصغر حجم")
 private val FormatDescs = listOf(
     "تُكبَّر الصورة إلى ضعف أبعادها بدون أي فقد في الجودة، والملف يصير أكبر.",
     "جودة جيدة وحجم مناسب، الأفضل للاستخدام اليومي والمشاركة.",
     "يقلّ حجم الملف كثير وتبقى الدقة والجودة عالية."
 )
-private val FormatTags = listOf("دقة أعلى • حجم أكبر", "جودة جيدة • حجم جيد", "حجم أقل • دقة عالية")
 private val FormatFooters = listOf(
     "PNG: يرفع أبعاد الصورة 2× (بحد أقصى 36 مليون بكسل) ويحفظها بدون ضغط يفقد الجودة، فالحجم يزيد كثير. التكبير يزيد عدد البكسلات بنعومة، لكنه ما يضيف تفاصيل جديدة مو موجودة بالأصل. الشفافية تبقى محفوظة.",
     "JPG: تبقى الأبعاد نفسها وتُحفظ بجودة 85% — جودة ممتازة بالعين وحجم جيد. الشفافية تتحول لخلفية بيضاء.",
     "WebP: تبقى الأبعاد نفسها وتُحفظ بجودة 80% — غالباً أصغر من JPG بنفس الوضوح تقريباً. الشفافية تبقى محفوظة."
 )
 
-/** بطاقة خيار صيغة: شارة ملوّنة + عنوان + وصف + وسم، ودائرة اختيار */
+private class FormatMeter(val label: String, val value: Float, val text: String, val bigIsBad: Boolean = false)
+
+private val FormatMeters = listOf(
+    listOf(
+        FormatMeter("الدقة", 1f, "2× الأبعاد"),
+        FormatMeter("الجودة", 1f, "بدون فقد"),
+        FormatMeter("الحجم", 0.95f, "كبير جداً", true)
+    ),
+    listOf(
+        FormatMeter("الدقة", 0.55f, "تبقى كما هي"),
+        FormatMeter("الجودة", 0.75f, "جيدة"),
+        FormatMeter("الحجم", 0.5f, "متوسط", true)
+    ),
+    listOf(
+        FormatMeter("الدقة", 0.55f, "تبقى عالية"),
+        FormatMeter("الجودة", 0.85f, "عالية"),
+        FormatMeter("الحجم", 0.22f, "صغير", true)
+    )
+)
+
+/** بطاقة الصورة الكبيرة: الصورة تملأ البطاقة، وفوقها شارة الصيغة والأبعاد. بدون صورة: اسم الصيغة عملاق خلفية */
 @Composable
-private fun FormatOptionCard(
+private fun FormatHero(
     ui: UiCtx,
-    badge: String,
-    badgeBg: Color,
-    title: String,
-    desc: String,
-    tag: String,
-    selected: Boolean,
+    image: LoadedImage?,
+    fmt: Int,
+    newW: Int,
+    newH: Int,
+    busy: Boolean,
     onClick: () -> Unit
 ) {
+    val color by animateColorAsState(FormatColors[fmt], tween(300), label = "heroColor")
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(
         targetValue = if (pressed) 0.98f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
-        label = "formatCardScale"
+        label = "heroScale"
     )
-    val borderColor by animateColorAsState(
-        if (selected) ui.accent else Color.Transparent,
-        animationSpec = tween(220),
-        label = "formatCardBorder"
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(300.dp)
+            .graphicsLayer { scaleX = press; scaleY = press }
+            .clip(RoundedCornerShape(40.dp))
+            .background(ui.cardBg)
+            .clickable(interactionSource = interaction, indication = null, enabled = !busy, onClick = onClick)
+    ) {
+        if (image == null) {
+            Text(
+                FormatLabels[fmt],
+                color = color.copy(alpha = 0.22f),
+                fontSize = 112.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    if (busy) "جارٍ التحميل..." else "اضغط لاختيار صورة",
+                    color = ui.text,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("وتتحوّل إلى ${FormatLabels[fmt]}", color = ui.subText, fontSize = 14.sp)
+            }
+        } else {
+            Image(
+                bitmap = image.preview.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.45f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.78f)
+                        )
+                    )
+            )
+            // شارة الصيغة الجديدة (فوق)
+            val up = image.origW > 0 && newW > image.origW
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(color)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    FormatLabels[fmt] + if (up) "  ×${((newW * 10f / image.origW).roundToInt() / 10f)}" else "",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            // الأبعاد (تحت)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    "$newW × $newH",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "الأصلية ${image.origW} × ${image.origH}  •  ${formatBytes(image.sizeBytes)}",
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 13.sp
+                )
+                Text(
+                    if (busy) "جارٍ التحميل..." else "اضغط لتغيير الصورة",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+/** مفتاح الصيغ: مؤشر ملوّن ينزلق بين PNG وJPG وWebP ويتغير لونه */
+@Composable
+private fun FormatSwitcher(ui: UiCtx, selected: Int, onSelect: (Int) -> Unit) {
+    val pos by animateFloatAsState(
+        targetValue = selected.toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "switchPos"
     )
-    val shape = RoundedCornerShape(26.dp)
+    val color by animateColorAsState(FormatColors[selected], tween(300), label = "switchColor")
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(RoundedCornerShape(33.dp))
+            .background(ui.cardBg)
+            .padding(5.dp)
+    ) {
+        val segW = maxWidth / 3
+        Box(
+            modifier = Modifier
+                .width(segW)
+                .fillMaxHeight()
+                .offset { IntOffset((segW.toPx() * pos).roundToInt(), 0) }
+                .clip(RoundedCornerShape(28.dp))
+                .background(color)
+        )
+        Row(Modifier.fillMaxSize()) {
+            FormatLabels.forEachIndexed { i, label ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(i) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        color = if (selected == i) Color.White else ui.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** شريط مقياس واحد (الدقة / الجودة / الحجم) يتحرك لما تتغير الصيغة */
+@Composable
+private fun FormatMeterRow(ui: UiCtx, m: FormatMeter, accent: Color) {
+    val v by animateFloatAsState(m.value, tween(550, easing = POWER4_OUT), label = "meter")
+    val barColor = if (m.bigIsBad) lerp(Color(0xFF30D158), Color(0xFFFF9F0A), v) else accent
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(m.label, color = ui.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            Text(m.text, color = barColor, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(CircleShape)
+                .background(ui.text.copy(alpha = 0.10f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(v.coerceIn(0.03f, 1f))
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(barColor)
+            )
+        }
+    }
+}
+
+/** لوحة الصيغة المختارة: العنوان + الوصف + المقاييس */
+@Composable
+private fun FormatInfoPanel(ui: UiCtx, fmt: Int) {
+    val color by animateColorAsState(FormatColors[fmt], tween(300), label = "panelColor")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp))
+            .background(ui.cardBg)
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(FormatTitles[fmt], color = color, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text(FormatDescs[fmt], color = ui.subText, fontSize = 14.sp, lineHeight = 20.sp)
+        }
+        FormatMeters[fmt].forEach { m -> FormatMeterRow(ui, m, color) }
+    }
+}
+
+/** نتيجة التحويل: قبل ← بعد، ونسبة التغيير بالنص */
+@Composable
+private fun FormatResultCard(ui: UiCtx, image: LoadedImage, res: ConvertResult) {
+    val pct = if (image.sizeBytes > 0)
+        ((res.outBytes - image.sizeBytes) * 100.0 / image.sizeBytes).roundToInt() else null
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { scaleX = press; scaleY = press }
-            .clip(shape)
+            .clip(RoundedCornerShape(32.dp))
             .background(ui.cardBg)
-            .background(if (selected) ui.accent.copy(alpha = 0.12f) else Color.Transparent)
-            .border(2.dp, borderColor, shape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(14.dp),
+            .padding(horizontal = 18.dp, vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("قبل", color = ui.subText, fontSize = 12.sp)
+            Text(formatBytes(image.sizeBytes), color = ui.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("${image.origW} × ${image.origH}", color = ui.subText, fontSize = 12.sp)
+        }
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(badgeBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(badge, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = ui.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(desc, color = ui.subText, fontSize = 13.sp, lineHeight = 18.sp)
-            Text(tag, color = if (selected) ui.accent else ui.subText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.width(12.dp))
-        Box(
-            modifier = Modifier
-                .size(24.dp)
                 .clip(CircleShape)
-                .background(if (selected) ui.accent else Color.Transparent)
-                .border(2.dp, if (selected) ui.accent else ui.subText.copy(alpha = 0.5f), CircleShape),
+                .background(
+                    (if (pct == null) ui.accent else if (pct <= 0) IosColors.Green else IosColors.Orange)
+                        .copy(alpha = 0.18f)
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Text("✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    pct == null -> "←"
+                    pct > 0 -> "+$pct%"
+                    pct < 0 -> "−${-pct}%"
+                    else -> "0%"
+                },
+                color = if (pct == null) ui.accent else if (pct <= 0) IosColors.Green else IosColors.Orange,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("بعد", color = ui.subText, fontSize = 12.sp)
+            Text(formatBytes(res.outBytes), color = ui.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("${res.outW} × ${res.outH}", color = ui.subText, fontSize = 12.sp)
         }
     }
 }
@@ -968,15 +1186,23 @@ fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         fmt == 0 -> ImageUtils.pngUpscaleSize(current.origW, current.origH)
         else -> Pair(current.origW, current.origH)
     }
-    val ratio = if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
     ScreenColumn(revealBase) { c ->
         Title(ui, "الصيغة", "اختر صورة وحوّلها إلى PNG أو JPG أو WebP", Modifier.rise(c))
 
         Box(Modifier.fillMaxWidth().rise(c)) {
-            PickPreviewCard(ui, current, ratio, newW, newH, busy || converting) {
+            FormatHero(ui, current, fmt, newW, newH, busy || converting) {
                 if (gallery != null) gallery.open { onPicked(it) }
                 else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
+
+        Box(Modifier.fillMaxWidth().rise(c)) {
+            FormatSwitcher(ui, fmt) { i ->
+                if (fmt != i) {
+                    fmt = i
+                    result = null
+                }
             }
         }
 
@@ -984,63 +1210,17 @@ fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             modifier = Modifier
                 .fillMaxWidth()
                 .rise(c),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "اختر الصيغة",
-                color = ui.subText,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-            FormatKeys.indices.forEach { i ->
-                FormatOptionCard(
-                    ui = ui,
-                    badge = FormatLabels[i],
-                    badgeBg = FormatColors[i],
-                    title = FormatTitles[i],
-                    desc = FormatDescs[i],
-                    tag = FormatTags[i],
-                    selected = fmt == i,
-                    onClick = {
-                        if (fmt != i) {
-                            fmt = i
-                            result = null
-                        }
-                    }
-                )
-            }
+            FormatInfoPanel(ui, fmt)
             IosFooter(ui, FormatFooters[fmt])
         }
 
-        // نتيجة آخر تحويل: مقارنة الحجم والأبعاد
+        // نتيجة آخر تحويل
         val res = result
         if (res != null && res.ok && current != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                IosGroup(ui) {
-                    IosRow(ui, "الحجم الأصلي") {
-                        Text(formatBytes(current.sizeBytes), color = ui.subText, fontSize = 17.sp)
-                    }
-                    IosDivider(ui, withIcon = false)
-                    IosRow(ui, "الحجم بعد التحويل") {
-                        Text(formatBytes(res.outBytes), color = ui.subText, fontSize = 17.sp)
-                    }
-                    IosDivider(ui, withIcon = false)
-                    IosRow(ui, "الأبعاد الجديدة") {
-                        Text("${res.outW} × ${res.outH}", color = ui.subText, fontSize = 17.sp)
-                    }
-                    if (current.sizeBytes > 0) {
-                        val pct = ((res.outBytes - current.sizeBytes) * 100.0 / current.sizeBytes).roundToInt()
-                        IosDivider(ui, withIcon = false)
-                        IosRow(ui, "التغيير بالحجم") {
-                            Text(
-                                if (pct > 0) "+$pct%" else if (pct < 0) "−${-pct}%" else "0%",
-                                color = if (pct <= 0) IosColors.Green else IosColors.Orange,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+                FormatResultCard(ui, current, res)
                 IosFooter(ui, res.message)
             }
         }
