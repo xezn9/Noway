@@ -586,6 +586,8 @@ class LiquidMenuRequest(
      */
     val contentSize: DpSize? = null,
     val content: (@Composable (close: () -> Unit) -> Unit)? = null,
+    /** سرعة هذي القائمة: أكبر = أبطأ (الافتراضي نفس سرعة باقي القوائم). */
+    val timeScale: Float = TIME_SCALE,
 ) {
     /** عدد العناصر اللي تظهر بالتتابع: المحتوى المخصص يطلع ككتلة وحدة. */
     internal val itemCount: Int get() = if (content != null) 1 else options().size
@@ -704,7 +706,7 @@ class LiquidMenuState(private val scope: CoroutineScope) {
             fadeFrom = fadeStart
             phase = newPhase
             val total = if (newPhase == Phase.Opening) OPEN_T else CLOSE_T
-            val ms = ((total - t0) * 1000f * TIME_SCALE).toInt()
+            val ms = ((total - t0) * 1000f * (request?.timeScale ?: TIME_SCALE)).toInt()
             if (ms > 0) clock.animateTo(total, tween(ms, easing = LinearEasing))
             phase = if (newPhase == Phase.Opening) Phase.Open else Phase.Closed
             residual = null

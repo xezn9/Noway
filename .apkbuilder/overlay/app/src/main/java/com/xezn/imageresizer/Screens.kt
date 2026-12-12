@@ -714,7 +714,7 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 /* ------------------------------------------------------------------ */
 /*  تبويب 3: تواصل                                                      */
 /* ------------------------------------------------------------------ */
-private fun openLink(ctx: Context, url: String) {
+fun openLink(ctx: Context, url: String) {
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(intent)
@@ -728,6 +728,12 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
     // واجهة التواصل بتصميم KV Freight (KvContact.kt): تيليجرام @xezn9 وتيك توك @xezn99
     val ctx = LocalContext.current
     KvContact(revealBase, ui.accent) { url -> openLink(ctx, url) }
+}
+
+/** تبويب "الصيغة": فارغ مؤقتاً */
+@Composable
+fun FormatScreen(ui: UiCtx, revealBase: Int) {
+    Box(Modifier.fillMaxSize())
 }
 
 /** ثيم Glasmio حول أدوات التحكم فقط */
@@ -779,6 +785,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
     val fileBrowser = LocalFileBrowser.current
     val themeReveal = LocalThemeReveal.current
+    val contact = LocalContact.current
     // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
     // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
     var pendingDark by remember { mutableStateOf<Boolean?>(null) }
@@ -1056,6 +1063,18 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 },
                 panel = { CustomAccentMenuContent(ui, settings) }
             )
+        }
+
+        // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
+        Section(c, ui) {
+            IosRow(
+                ui, "تواصل",
+                icon = R.drawable.ic_tab_contact,
+                iconBg = IosColors.Telegram,
+                onClick = { contact?.open() }
+            ) {
+                IosChevron(ui)
+            }
         }
     }
 }

@@ -250,7 +250,8 @@ fun IosPanelMenuRow(
     anchor: @Composable () -> Unit,
     panel: @Composable (close: () -> Unit) -> Unit,
     icon: Int? = null,
-    iconBg: Color = Color.Gray
+    iconBg: Color = Color.Gray,
+    timeScale: Float = 2.1f
 ) {
     val menu = LocalLiquidMenu.current
     val key = remember { Any() }
@@ -278,7 +279,8 @@ fun IosPanelMenuRow(
                         anchor = b,
                         anchorContent = anchorContent,
                         contentSize = contentSize,
-                        content = { close -> curPanel(close) }
+                        content = { close -> curPanel(close) },
+                        timeScale = timeScale
                     )
                 )
             }

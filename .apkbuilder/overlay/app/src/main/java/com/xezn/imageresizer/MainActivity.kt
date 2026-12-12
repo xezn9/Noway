@@ -75,14 +75,14 @@ fun App(settings: SettingsStore) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, view)
-            // تبويب التواصل أبيض (KV Freight)، فأيقونات شريط الحالة والتنقل تصير غامقة
-            controller.isAppearanceLightStatusBars = !dark || tab == 2
-            controller.isAppearanceLightNavigationBars = !dark || tab == 2
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
         }
     }
 
     val gallery = remember { GalleryState() }
     val fileBrowser = remember { FileBrowserState() }
+    val contact = remember { ContactState() }
     val themeReveal = remember { ThemeRevealState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
@@ -104,6 +104,7 @@ fun App(settings: SettingsStore) {
             LocalLayoutDirection provides LayoutDirection.Rtl,
             LocalGallery provides gallery,
             LocalFileBrowser provides fileBrowser,
+            LocalContact provides contact,
             LocalThemeReveal provides themeReveal,
             LocalGlass provides glassStyle
         ) {
@@ -114,7 +115,7 @@ fun App(settings: SettingsStore) {
                 listOf(
                     GlasmioTabItem(0, "الأبعاد", SfSymbol.Resize),
                     GlasmioTabItem(1, "الحجم", SfSymbol.Document),
-                    GlasmioTabItem(2, "تواصل", SfSymbol.Paperplane),
+                    GlasmioTabItem(2, "الصيغة", SfSymbol.DocRichtext),
                     GlasmioTabItem(3, "الإعدادات", SfSymbol.SliderHorizontal3)
                 )
             }
@@ -171,7 +172,7 @@ fun App(settings: SettingsStore) {
                         when (index) {
                             0 -> ResizeScreen(uiForContent, settings, revealBase)
                             1 -> SizeScreen(uiForContent, settings, revealBase)
-                            2 -> ContactScreen(uiForContent, revealBase)
+                            2 -> FormatScreen(uiForContent, revealBase)
                             else -> SettingsScreen(uiForContent, settings, revealBase)
                         }
                     }
@@ -180,8 +181,7 @@ fun App(settings: SettingsStore) {
                 // تغبيش تدريجي بأعلى الشاشة (المحتوى يمر تحت شريط الحالة)
                 TopProgressiveBlur(backdropAll, Modifier.align(Alignment.TopCenter))
 
-                val onPaper = tab == 2
-                val barDark = dark && !onPaper
+                val barDark = dark
                 // الشريط السفلي من مكتبة Glasmio (الثيم هنا يخص الشريط فقط، وباقي التطبيق ما يتأثر)
                 CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
                     GlasmioTheme(
@@ -212,6 +212,9 @@ fun App(settings: SettingsStore) {
 
                 // مستعرض الملفات المدمج (اختيار مجلد الحفظ): نفس الورقة السفلية
                 FileBrowserOverlay(fileBrowser, uiForContent)
+
+                // صفحة التواصل (تنفتح من زر بالإعدادات): ورقة سفلية بنفس أسلوب المستعرضين
+                ContactOverlay(contact, uiForContent)
 
                 // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
                 ThemeRevealOverlay(themeReveal)

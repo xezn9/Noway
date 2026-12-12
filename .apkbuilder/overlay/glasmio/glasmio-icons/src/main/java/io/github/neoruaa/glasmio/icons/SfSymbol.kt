@@ -87,6 +87,7 @@ enum class SfSymbol(
     Document("doc", 0x100237),
     Paperplane("paperplane", 0x10021F),
     SliderHorizontal3("slider.horizontal.3", 0x100306),
+    DocRichtext("doc.richtext", 0x100245),
 }
 
 private data class SfGlyphDrawCache(
