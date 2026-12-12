@@ -64,8 +64,7 @@ fun IosGroup(ui: UiCtx, modifier: Modifier = Modifier, content: @Composable Colu
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(ui.cardBg),
+            .glasmioCard(ui, 26.dp),
         content = content
     )
 }

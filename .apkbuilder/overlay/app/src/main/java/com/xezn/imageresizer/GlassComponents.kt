@@ -41,6 +41,13 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import io.github.neoruaa.glasmio.glass.render.drawBackdrop as glasmioDrawBackdrop
+import io.github.neoruaa.glasmio.glass.render.effects.blur as glasmioBlur
+import io.github.neoruaa.glasmio.glass.render.effects.lens as glasmioLens
+import io.github.neoruaa.glasmio.glass.render.effects.vibrancy as glasmioVibrancy
+import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import androidx.compose.ui.graphics.compositeOver
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
@@ -123,6 +130,32 @@ fun GlassButton(
             }
         }
     }
+}
+
+/** بطاقة Liquid Glass من Glasmio بنفس لون البطاقة القديم (تتأثر بسلايدرات الإعدادات). */
+@Composable
+fun Modifier.glasmioCard(ui: UiCtx, radius: Dp): Modifier {
+    val glass = LocalGlass.current
+    val shape = RoundedCornerShape(radius)
+    return this
+        .glasmioDrawBackdrop(
+            backdrop = ui.glassBg,
+            shape = { shape },
+            effects = {
+                glasmioVibrancy()
+                val bl = glass.blurDp.dp.toPx()
+                if (bl > 0.3f) glasmioBlur(bl)
+                val ls = glass.lensScale
+                if (ls > 0.02f) glasmioLens(16.dp.toPx() * ls, 32.dp.toPx() * ls)
+            },
+            highlight = { Highlight(alpha = 0.8f) },
+            shadow = null,
+            onDrawSurface = {
+                drawRect(ui.cardBg.copy(alpha = (glass.surfaceAlpha * 2.1f).coerceIn(0.15f, 1f)))
+            }
+        )
+        // نقص المحتوى على حدود البطاقة (الصفوف وتأثير الضغط ما يطلعون برا)
+        .clip(shape)
 }
 
 /** تبديل بين خيارات: مسار زجاجي + مؤشر زجاجي ملوّن */

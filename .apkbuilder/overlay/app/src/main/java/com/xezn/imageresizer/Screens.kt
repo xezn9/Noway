@@ -242,8 +242,7 @@ private fun PickPreviewCard(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { scaleX = press; scaleY = press }
-            .clip(RoundedCornerShape(36.dp))
-            .background(ui.cardBg)
+            .glasmioCard(ui, 36.dp)
             .clickable(interactionSource = interaction, indication = null, enabled = !busy, onClick = onClick)
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -312,8 +311,7 @@ private fun DimensionCard(
     val fontScale = LocalDensity.current.fontScale
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(32.dp))
-            .background(ui.cardBg)
+            .glasmioCard(ui, 32.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
