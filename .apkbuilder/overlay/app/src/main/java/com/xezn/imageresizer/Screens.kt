@@ -15,6 +15,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -70,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +88,8 @@ import java.io.File
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
+import com.xezn.imageresizer.anim.blurEffect
+import com.xezn.imageresizer.anim.seg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -377,32 +381,114 @@ private fun DimensionCard(
     }
 }
 
+/*
+ * انيميشن زر القفل: منقول من فيديو زر الثيم (قمر <-> شمس) فريم بفريم (60fps):
+ *  - اللمس: الدائرة تكبر 1.064 وتثبت.
+ *  - التبديل: تكبر لين 1.17 (بنفس لحظة تبدّل اللون)، الأيقونة القديمة تختفي فجأة،
+ *    والجديدة تطلع من ضبابية كبيرة (قطرة) وتتحدد خلال ~85ms.
+ *  - بعدها الدائرة تنزل فجأة لـ 1.065 وتستقر على 1.0 خلال 4 فريمات.
+ * الأرقام (ms من لحظة الضغط) مقاسة من الفيديو.
+ */
+private class LockKf(private val t: FloatArray, private val v: FloatArray) {
+    fun at(x: Float): Float {
+        if (x <= t[0]) return v[0]
+        for (i in 1 until t.size) {
+            if (x <= t[i]) {
+                val k = (x - t[i - 1]) / (t[i] - t[i - 1])
+                return v[i - 1] + (v[i] - v[i - 1]) * k
+            }
+        }
+        return v.last()
+    }
+}
+
+private const val LOCK_TOTAL_MS = 250f
+private const val LOCK_PRESS_SCALE = 1.064f
+/** أقصى بلور للأيقونة (dp) وقت ما تكون قطرة */
+private const val LOCK_BLUR_DP = 5f
+
+private val LockScaleKf = LockKf(
+    floatArrayOf(0f, 50f, 67f, 83f, 100f, 117f, 167f, 183f, 200f, 217f, 233f, 250f),
+    floatArrayOf(1.064f, 1.064f, 1.11f, 1.11f, 1.14f, 1.17f, 1.17f, 1.065f, 1.052f, 1.036f, 1.016f, 1f)
+)
+private val LockOldAlphaKf = LockKf(floatArrayOf(0f, 100f, 117f), floatArrayOf(1f, 1f, 0f))
+private val LockOldBlurKf = LockKf(floatArrayOf(0f, 100f, 117f), floatArrayOf(0f, 0f, 0.5f))
+private val LockNewAlphaKf = LockKf(
+    floatArrayOf(0f, 100f, 117f, 150f, 167f, 183f, 200f),
+    floatArrayOf(0f, 0f, 0.45f, 0.55f, 0.8f, 0.9f, 1f)
+)
+private val LockNewBlurKf = LockKf(
+    floatArrayOf(0f, 100f, 117f, 150f, 167f, 183f, 200f),
+    floatArrayOf(1f, 1f, 1f, 1f, 0.5f, 0.35f, 0f)
+)
+
+@Composable
+private fun LockGlyph(ui: UiCtx, locked: Boolean, alpha: Float, blur: Float) {
+    AppIcon(
+        if (locked) R.drawable.ic_row_lock else R.drawable.ic_row_unlock,
+        24.dp,
+        modifier = Modifier.graphicsLayer {
+            this.alpha = alpha
+            val sc = 0.9f + 0.1f * (1f - blur.coerceIn(0f, 1f))
+            scaleX = sc
+            scaleY = sc
+            renderEffect = blurEffect(LOCK_BLUR_DP.dp.toPx() * blur)
+        },
+        tint = if (locked) Color.White else ui.subText
+    )
+}
+
 /** الدائرة البرتقالية اللي بين البطاقتين: قفل/فتح النسبة. */
 @Composable
 private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
-        label = "lockScale"
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) LOCK_PRESS_SCALE else 1f,
+        animationSpec = tween(50),
+        label = "lockPress"
     )
-    val bg by animateColorAsState(if (locked) IosColors.Orange else ui.cardBg, label = "lockBg")
+
+    // ساعة الانيميشن بالـ ms: LOCK_TOTAL_MS = منتهي. أول تركيب ما يشغّل شي، وكل تبديل يبدأها من الصفر.
+    val clock = remember { Animatable(LOCK_TOTAL_MS) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(locked) {
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        clock.snapTo(0f)
+        clock.animateTo(LOCK_TOTAL_MS, tween(LOCK_TOTAL_MS.toInt(), easing = LinearEasing))
+    }
+
+    val t = clock.value
+    val animating = t < LOCK_TOTAL_MS
+    val scale = if (animating) LockScaleKf.at(t) else pressScale
+
+    fun bgFor(l: Boolean) = if (l) IosColors.Orange else ui.cardBg
+    fun borderFor(l: Boolean) = if (l) IosColors.Orange.copy(alpha = 0f) else ui.dividerColor
+    // تبدّل اللون: فريم وحد بنفس لحظة بداية التكبير (من الفيديو)
+    val p = if (animating) seg(t, 50f, 67f) else 1f
+    val bg = lerp(bgFor(!locked), bgFor(locked), p)
+    val borderColor = lerp(borderFor(!locked), borderFor(locked), p)
+
     Box(
         modifier = Modifier
             .size(44.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(bg)
-            .border(1.dp, if (locked) Color.Transparent else ui.dividerColor, CircleShape)
+            .border(1.dp, borderColor, CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
-        AppIcon(
-            if (locked) R.drawable.ic_row_lock else R.drawable.ic_row_unlock,
-            24.dp,
-            tint = if (locked) Color.White else ui.subText
-        )
+        if (animating) {
+            // القديمة تختفي فجأة، والجديدة تطلع من قطرة ضبابية وتتحدد
+            LockGlyph(ui, !locked, LockOldAlphaKf.at(t), LockOldBlurKf.at(t))
+            LockGlyph(ui, locked, LockNewAlphaKf.at(t), LockNewBlurKf.at(t))
+        } else {
+            LockGlyph(ui, locked, 1f, 0f)
+        }
     }
 }
 
