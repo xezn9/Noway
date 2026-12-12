@@ -412,7 +412,7 @@ fun KvContact(revealBase: Int, accent: Color, dark: Boolean = false, onOpen: (St
             val scroll = rememberScrollState()
             val env = remember(vwDp, vhDp, d, scroll) { Env(scroll, d, vwDp, vhDp) }
             val clock = remember { KvClock() }
-            val frames = remember { FrameCache(ctx.applicationContext) }
+            val frames = remember(dark) { FrameCache(ctx.applicationContext, dark) }
             // أثناء التشغيل التلقائي: السحب لنفس الاتجاه ما يغير شي، والسحب للاتجاه المعاكس يعكس الحركة
             val autoBlock = remember(clock) {
                 object : NestedScrollConnection {
@@ -1237,7 +1237,120 @@ private fun KvLoading() {
 /* ---------------- مشهد الخدمات (الشاحنة + شريط البطاقات) ---------------- */
 private class KvFrame(val bmp: Bitmap, val ground: Float)
 
-private class FrameCache(private val ctx: Context) {
+/* ---- إزالة الخلفية البيضا من الإطارات (للنسخة الداكنة) ---- */
+private const val KEY_W = 1024
+private const val KEY_H = 576
+/** حد "الأبيض" للخلفية المتصلة بحافة الإطار */
+private const val KEY_EDGE_THR = 246
+/** حد "الأبيض الصافي" للجيوب المغلقة (مثل الفراغ بين الذراع والحاويات) */
+private const val KEY_POCKET_THR = 247
+private const val KEY_POCKET_MIN = 8
+
+private fun minCh(p: Int): Int = min(min((p shr 16) and 255, (p shr 8) and 255), p and 255)
+
+/** يمشي من نقطة البداية على كل البكسلات المتصلة اللي أفتح من thr، ويرجع عددها (والمجموعة بالمصفوفة q من 0) */
+private fun floodFrom(px: IntArray, w: Int, h: Int, start: Int, thr: Int, vis: BooleanArray, q: IntArray): Int {
+    var head = 0
+    var tail = 0
+    vis[start] = true
+    q[tail++] = start
+    while (head < tail) {
+        val i = q[head++]
+        val x = i % w
+        val y = i / w
+        if (x > 0) { val j = i - 1; if (!vis[j] && minCh(px[j]) >= thr) { vis[j] = true; q[tail++] = j } }
+        if (x < w - 1) { val j = i + 1; if (!vis[j] && minCh(px[j]) >= thr) { vis[j] = true; q[tail++] = j } }
+        if (y > 0) { val j = i - w; if (!vis[j] && minCh(px[j]) >= thr) { vis[j] = true; q[tail++] = j } }
+        if (y < h - 1) { val j = i + w; if (!vis[j] && minCh(px[j]) >= thr) { vis[j] = true; q[tail++] = j } }
+    }
+    return tail
+}
+
+private fun unmix(c: Int, inv: Float, al: Float): Int = ((c - inv * 255f) / al).toInt().coerceIn(0, 255)
+
+/**
+ * يحوّل إطار الفيديو لصورة شفافة الخلفية: الأبيض المتصل بالحافة والجيوب البيضا المغلقة يصيرون شفافين،
+ * وحافة العربة والشاحنة تتنظف من الهالة البيضا. باقي الألوان تبقى على أصلها.
+ */
+private fun keyOutBackground(src: Bitmap): KvFrame {
+    val w = KEY_W
+    val h = KEY_H
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(out).drawBitmap(
+        src, null, android.graphics.Rect(0, 0, w, h), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    )
+    val n = w * h
+    val px = IntArray(n)
+    out.getPixels(px, 0, w, 0, 0, w, h)
+
+    // بداية الأرضية السودا (قبل ما نعدّل البكسلات)
+    var gy = h - 1
+    while (gy > 0) {
+        val p = px[gy * w + 2]
+        val lum = (((p shr 16) and 255) * 3 + ((p shr 8) and 255) * 6 + (p and 255)) / 10
+        if (lum > 110) break
+        gy--
+    }
+    val ground = (gy + 1).toFloat() / h
+
+    val state = ByteArray(n)           // 1 = خلفية شفافة، 2/3 = حافة نظّفها
+    val vis = BooleanArray(n)
+    val q = IntArray(n)
+    // 1) الأبيض المتصل بحافة الإطار
+    fun edgeStart(i: Int) {
+        if (!vis[i] && minCh(px[i]) >= KEY_EDGE_THR) {
+            val c = floodFrom(px, w, h, i, KEY_EDGE_THR, vis, q)
+            for (k in 0 until c) state[q[k]] = 1
+        }
+    }
+    for (x in 0 until w) { edgeStart(x); edgeStart((h - 1) * w + x) }
+    for (y in 0 until h) { edgeStart(y * w); edgeStart(y * w + w - 1) }
+    // 2) جيوب الأبيض الصافي المغلقة (حجمها أكبر من حد أدنى عشان ما نخرّب لمعات الشاحنة الصغيرة)
+    for (i in 0 until n) {
+        if (!vis[i] && minCh(px[i]) >= KEY_POCKET_THR) {
+            val c = floodFrom(px, w, h, i, KEY_POCKET_THR, vis, q)
+            if (c >= KEY_POCKET_MIN) for (k in 0 until c) state[q[k]] = 1
+        }
+    }
+    // 3) حافة بسمك بكسلين حول الخلفية
+    for (pass in 1..2) {
+        val mark = (pass + 1).toByte()
+        for (i in 0 until n) {
+            if (state[i].toInt() != 0) continue
+            val x = i % w
+            val y = i / w
+            var hit = false
+            if (x > 0) { val st = state[i - 1].toInt(); if (st == 1 || (pass == 2 && st == 2)) hit = true }
+            if (!hit && x < w - 1) { val st = state[i + 1].toInt(); if (st == 1 || (pass == 2 && st == 2)) hit = true }
+            if (!hit && y > 0) { val st = state[i - w].toInt(); if (st == 1 || (pass == 2 && st == 2)) hit = true }
+            if (!hit && y < h - 1) { val st = state[i + w].toInt(); if (st == 1 || (pass == 2 && st == 2)) hit = true }
+            if (hit) state[i] = mark
+        }
+    }
+    // 4) الناتج: الخلفية شفافة، والحافة تفقد جزء الأبيض اللي مخلوط معها
+    for (i in 0 until n) {
+        val st = state[i].toInt()
+        if (st == 1) {
+            px[i] = 0
+        } else if (st >= 2) {
+            val p = px[i]
+            val al = ((255 - minCh(p)) / 90f).coerceIn(0f, 1f)
+            if (al < .02f) {
+                px[i] = 0
+            } else {
+                val inv = 1f - al
+                px[i] = ((al * 255f).toInt() shl 24) or
+                    (unmix((p shr 16) and 255, inv, al) shl 16) or
+                    (unmix((p shr 8) and 255, inv, al) shl 8) or
+                    unmix(p and 255, inv, al)
+            }
+        }
+    }
+    out.setPixels(px, 0, w, 0, 0, w, h)
+    return KvFrame(out, ground)
+}
+
+private class FrameCache(private val ctx: Context, private val keyed: Boolean) {
     private val cache = LruCache<Int, KvFrame>(40)
     val version = mutableIntStateOf(0)
 
@@ -1263,7 +1376,7 @@ private class FrameCache(private val ctx: Context) {
             ensureActive()
             if (cache.get(i) == null) {
                 decode(i)?.let {
-                    cache.put(i, KvFrame(it, groundFrac(it)))
+                    cache.put(i, it)
                     version.intValue++
                 }
             }
@@ -1283,11 +1396,23 @@ private class FrameCache(private val ctx: Context) {
         return (y + 1).toFloat() / b.height
     }
 
-    private fun decode(i: Int): Bitmap? = try {
+    private fun decode(i: Int): KvFrame? = try {
         val f = KvFrames.frameFile(ctx, i + 1)
-        if (!f.exists()) null else {
+        if (!f.exists()) {
+            null
+        } else if (keyed) {
+            // النسخة الداكنة: نشيل الخلفية البيضا ونحتفظ بألوان العربة والشاحنة الأصلية
+            val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val src = BitmapFactory.decodeFile(f.path, o)
+            if (src == null) null else {
+                val r = keyOutBackground(src)
+                src.recycle()
+                r
+            }
+        } else {
             val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-            BitmapFactory.decodeFile(f.path, o)
+            val b = BitmapFactory.decodeFile(f.path, o)
+            if (b == null) null else KvFrame(b, groundFrac(b))
         }
     } catch (_: Throwable) {
         null
@@ -1352,13 +1477,7 @@ private fun KvTrack(
         }
     }
     val framePaint = remember { android.graphics.Paint().apply { isFilterBitmap = true } }
-    // النسخة الداكنة: نشيل الخلفية البيضا من الإطارات ونبقي ألوان العربة والشاحنة الأصلية
-    val keyPaint = remember {
-        android.graphics.Paint().apply {
-            isFilterBitmap = true
-            colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(keyOutWhiteMatrix()))
-        }
-    }
+    // البوستر (يظهر لحظات قبل الإطارات) بالنسخة الداكنة: نشيل بياضه بمصفوفة بسيطة
     val keyCf = remember {
         androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(keyOutWhiteMatrix()))
     }
@@ -1400,7 +1519,7 @@ private fun KvTrack(
                     drawIntoCanvas {
                         val nc = it.nativeCanvas
                         val dst = RectF(l, t, l + w, t + h)
-                        nc.drawBitmap(bmp, null, dst, if (pal.dark) keyPaint else framePaint)
+                        nc.drawBitmap(bmp, null, dst, framePaint)
                     }
                 } else {
                     val pSrc = androidx.compose.ui.unit.IntSize(poster.width, poster.height)
