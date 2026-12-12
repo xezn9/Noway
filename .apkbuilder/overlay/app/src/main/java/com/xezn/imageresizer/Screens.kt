@@ -1331,6 +1331,55 @@ private fun GlassSliderRow(
     }
 }
 
+/** معاينة أيقونة التطبيق: الصورة المنزّلة من GitHub إذا جهزت، وإلا النسخة الصغيرة المدمجة. */
+@Composable
+private fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
+    val remote by produceState<ImageBitmap?>(null, IconArt.ready, i) {
+        value = if (IconArt.ready) {
+            withContext(Dispatchers.IO) { IconArt.load(ctx, i) }?.asImageBitmap()
+        } else null
+    }
+    val bmp = remote
+    if (bmp != null) {
+        Image(bitmap = bmp, contentDescription = null, modifier = modifier)
+    } else {
+        Image(painter = painterResource(IconArtRes[i]), contentDescription = null, modifier = modifier)
+    }
+}
+
+/** محتوى قائمة "أيقونة التطبيق": الأيقونات الخمس بصف واحد. الاختيار يغيّر الأيقونة ويسكّر القائمة. */
+@Composable
+private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsStore, onPicked: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconBackgrounds.indices.forEach { i ->
+            val selected = settings.iconIndex == i
+            Box(
+                Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .border(
+                        if (selected) 3.dp else 1.dp,
+                        if (selected) ui.text else Color.White.copy(alpha = 0.3f),
+                        RoundedCornerShape(15.dp)
+                    )
+                    .clickable {
+                        settings.updateIcon(i)
+                        toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
+                        onPicked()
+                    }
+            ) {
+                AppIconThumb(ctx, i, Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /*  تبويب 4: الإعدادات                                                  */
 /* ------------------------------------------------------------------ */
@@ -1549,54 +1598,25 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             }
         }
 
+        // أيقونة التطبيق: زر عادي يفتح قائمة بانيميشن LiquidMenuMorph فيها الأيقونات الخمس
         Section(c, ui) {
-            IosRow(ui, "أيقونة التطبيق", icon = R.drawable.ic_row_app, iconBg = IosColors.Pink)
-            IosDivider(ui)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconBackgrounds.indices.forEach { i ->
-                    val selected = settings.iconIndex == i
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(
-                                if (selected) 3.dp else 1.dp,
-                                if (selected) ui.text else Color.White.copy(alpha = 0.3f),
-                                RoundedCornerShape(14.dp)
-                            )
-                            .clickable {
-                                settings.updateIcon(i)
-                                toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
-                            }
-                    ) {
-                        // الصورة المنزّلة من GitHub إذا جهزت، وإلا النسخة الصغيرة المدمجة
-                        val remote by produceState<ImageBitmap?>(null, IconArt.ready, i) {
-                            value = if (IconArt.ready) {
-                                withContext(Dispatchers.IO) { IconArt.load(ctx, i) }?.asImageBitmap()
-                            } else null
-                        }
-                        val bmp = remote
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(IconArtRes[i]),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-            }
+            IosPanelMenuRow(
+                ui = ui,
+                title = "أيقونة التطبيق",
+                contentSize = DpSize(320.dp, 92.dp),
+                icon = R.drawable.ic_row_app,
+                iconBg = IosColors.Pink,
+                anchor = {
+                    AppIconThumb(
+                        ctx, settings.iconIndex,
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                    )
+                },
+                panel = { close -> AppIconGridMenuContent(ui, ctx, settings, onPicked = close) }
+            )
         }
 
         // لون الأزرار + اللون المخصص: زرين عاديين، كل واحد يفتح قائمة بانيميشن LiquidMenuMorph
