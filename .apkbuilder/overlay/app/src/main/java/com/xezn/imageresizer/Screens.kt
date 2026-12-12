@@ -969,23 +969,6 @@ private fun FormatHero(
                         )
                     )
             )
-            // شارة الصيغة الجديدة (فوق)
-            val up = image.origW > 0 && newW > image.origW
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(color)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    FormatLabels[fmt] + if (up) "  ×${((newW * 10f / image.origW).roundToInt() / 10f)}" else "",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
             // الأبعاد (تحت)
             Column(
                 modifier = Modifier
@@ -1175,7 +1158,7 @@ private fun FormatBackdropImage(image: LoadedImage, dark: Boolean, scroll: Scrol
                     blendMode = BlendMode.DstIn
                 )
             }
-            .blur(32.dp)
+            .blur(12.dp)
     )
 }
 
