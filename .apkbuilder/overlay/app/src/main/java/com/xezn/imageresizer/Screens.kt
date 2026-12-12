@@ -1,6 +1,15 @@
 package com.xezn.imageresizer
 
 import androidx.compose.runtime.CompositionLocalProvider
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.Crossfade
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
@@ -142,13 +151,17 @@ private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
  * فالمحتوى يمر تحت الشريطين بدل ما ينقص عند حافتهم.
  */
 @Composable
-private fun ScreenColumn(revealBase: Int, content: @Composable ColumnScope.(Cascade) -> Unit) {
+private fun ScreenColumn(
+    revealBase: Int,
+    scrollState: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.(Cascade) -> Unit
+) {
     val cascade = remember { Cascade(revealBase) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 130.dp),
@@ -271,7 +284,7 @@ private fun PickPreviewCard(
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    if (busy) "جارٍ التحميل..." else "اضغط لاختيار صورة",
+                    if (busy) "جارٍ التحميل..." else "لم يتم اختيار صورة بعد",
                     color = ui.text,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
@@ -991,61 +1004,44 @@ private fun FormatHero(
                     color = Color.White.copy(alpha = 0.75f),
                     fontSize = 13.sp
                 )
-                Text(
-                    if (busy) "جارٍ التحميل..." else "اضغط لتغيير الصورة",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp
-                )
+                if (busy) {
+                    Text(
+                        "جارٍ التحميل...",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
     }
 }
 
-/** مفتاح الصيغ: مؤشر ملوّن ينزلق بين PNG وJPG وWebP ويتغير لونه */
+/** مفتاح الصيغ: Liquid Glass من Glasmio (GlasmioSegmentedControl)، يتلوّن اسم الصيغة المختارة */
 @Composable
 private fun FormatSwitcher(ui: UiCtx, selected: Int, onSelect: (Int) -> Unit) {
-    val pos by animateFloatAsState(
-        targetValue = selected.toFloat(),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "switchPos"
-    )
-    val color by animateColorAsState(FormatColors[selected], tween(300), label = "switchColor")
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(66.dp)
-            .clip(RoundedCornerShape(33.dp))
-            .background(ui.cardBg)
-            .padding(5.dp)
-    ) {
-        val segW = maxWidth / 3
-        Box(
-            modifier = Modifier
-                .width(segW)
-                .fillMaxHeight()
-                .offset { IntOffset((segW.toPx() * pos).roundToInt(), 0) }
-                .clip(RoundedCornerShape(28.dp))
-                .background(color)
-        )
-        Row(Modifier.fillMaxSize()) {
-            FormatLabels.forEachIndexed { i, label ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelect(i) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label,
-                        color = if (selected == i) Color.White else ui.text,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+    val items = remember { FormatLabels.mapIndexed { i, label -> i to label } }
+    CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+        GlasmioTheme(
+            isDark = ui.dark,
+            colorScheme = remember(ui.dark, ui.accent) { glasmioColorScheme(ui.dark, ui.accent) }
+        ) {
+            GlasmioBackdropProvider(ui.glassBg) {
+                GlasmioSegmentedControl(
+                    items = items,
+                    selected = selected,
+                    onSelected = onSelect,
+                    modifier = Modifier.fillMaxWidth(),
+                    backdrop = ui.glassBg,
+                    height = 60.dp,
+                    itemContent = { i, sel ->
+                        Text(
+                            FormatLabels[i],
+                            color = if (sel) FormatColors[i] else ui.text,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                )
             }
         }
     }
@@ -1148,6 +1144,41 @@ private fun FormatResultCard(ui: UiCtx, image: LoadedImage, res: ConvertResult) 
     }
 }
 
+/**
+ * صورة الخلفية: الصورة المختارة مكبّرة ومغبّشة خلف الصفحة، قوية من فوق وتختفي تدريجياً لتحت،
+ * وتتحرك مع التمرير مثل رأس الصفحة.
+ */
+@Composable
+private fun FormatBackdropImage(image: LoadedImage, dark: Boolean, scroll: ScrollState) {
+    Image(
+        bitmap = image.preview.asImageBitmap(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(560.dp)
+            .graphicsLayer {
+                translationY = -scroll.value.toFloat()
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                // تعتيم خفيف يحافظ على وضوح العنوان بالوضع الداكن
+                if (dark) drawRect(Color.Black.copy(alpha = 0.25f))
+                // القناع: يمسح الصورة تدريجياً من الأسفل فقط
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.95f),
+                        0.45f to Color.Black.copy(alpha = 0.6f),
+                        1f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+            .blur(32.dp)
+    )
+}
+
 @Composable
 fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
@@ -1186,74 +1217,92 @@ fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         fmt == 0 -> ImageUtils.pngUpscaleSize(current.origW, current.origH)
         else -> Pair(current.origW, current.origH)
     }
+    val scroll = rememberScrollState()
+    val openPicker: () -> Unit = {
+        if (gallery != null) gallery.open { onPicked(it) }
+        else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "الصيغة", "اختر صورة وحوّلها إلى PNG أو JPG أو WebP", Modifier.rise(c))
-
-        Box(Modifier.fillMaxWidth().rise(c)) {
-            FormatHero(ui, current, fmt, newW, newH, busy || converting) {
-                if (gallery != null) gallery.open { onPicked(it) }
-                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
+    Box(Modifier.fillMaxSize()) {
+        // الصورة المختارة تطلع بالوراء مغبّشة وتختفي تدريجياً من الأسفل
+        Crossfade(targetState = current, animationSpec = tween(500), label = "formatBg") { img ->
+            if (img != null) FormatBackdropImage(img, ui.dark, scroll)
         }
 
-        Box(Modifier.fillMaxWidth().rise(c)) {
-            FormatSwitcher(ui, fmt) { i ->
-                if (fmt != i) {
-                    fmt = i
-                    result = null
+        ScreenColumn(revealBase, scroll) { c ->
+            Title(ui, "الصيغة", "اختر صورة وحوّلها إلى PNG أو JPG أو WebP", Modifier.rise(c))
+
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                FormatHero(ui, current, fmt, newW, newH, busy || converting) { openPicker() }
+            }
+
+            // زر اختيار الصورة (زجاجي واضح)
+            GlassButton(
+                text = if (busy) "جارٍ التحميل..." else if (current == null) "اختيار صورة" else "تغيير الصورة",
+                ui = ui,
+                enabled = !busy && !converting,
+                modifier = Modifier.fillMaxWidth().rise(c)
+            ) { openPicker() }
+
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                FormatSwitcher(ui, fmt) { i ->
+                    if (fmt != i) {
+                        fmt = i
+                        result = null
+                    }
                 }
             }
-        }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FormatInfoPanel(ui, fmt)
-            IosFooter(ui, FormatFooters[fmt])
-        }
-
-        // نتيجة آخر تحويل
-        val res = result
-        if (res != null && res.ok && current != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormatResultCard(ui, current, res)
-                IosFooter(ui, res.message)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rise(c),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FormatInfoPanel(ui, fmt)
+                IosFooter(ui, FormatFooters[fmt])
             }
-        }
 
-        GlassButton(
-            text = if (converting) "جارٍ التحويل..." else "تحويل إلى ${FormatLabels[fmt]}",
-            ui = ui,
-            enabled = !busy && !converting && current != null,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            val img = image
-            if (img == null) {
-                toast(ctx, "اختر صورة أولاً")
-            } else {
-                val key = FormatKeys[fmt]
-                val prefs = settings.exportPrefs()
-                scope.launch {
-                    converting = true
-                    result = null
-                    val r = withContext(Dispatchers.Default) {
-                        runCatching { ImageUtils.exportConverted(ctx, img, key, prefs) }
-                            .getOrElse {
-                                ConvertResult(
-                                    false,
-                                    if (it is OutOfMemoryError) "الذاكرة ما تكفي لهذي الصورة، جرّب صيغة ثانية أو صورة أصغر"
-                                    else "فشل التحويل: ${it.message}",
-                                    0L, 0, 0
-                                )
-                            }
+            // نتيجة آخر تحويل
+            val res = result
+            if (res != null && res.ok && current != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FormatResultCard(ui, current, res)
+                    IosFooter(ui, res.message)
+                }
+            }
+
+            GlassButton(
+                text = if (converting) "جارٍ التحويل..." else "تحويل إلى ${FormatLabels[fmt]}",
+                ui = ui,
+                tint = FormatColors[fmt],
+                enabled = !busy && !converting && current != null,
+                modifier = Modifier.fillMaxWidth().rise(c)
+            ) {
+                val img = image
+                if (img == null) {
+                    toast(ctx, "اختر صورة أولاً")
+                } else {
+                    val key = FormatKeys[fmt]
+                    val prefs = settings.exportPrefs()
+                    scope.launch {
+                        converting = true
+                        result = null
+                        val r = withContext(Dispatchers.Default) {
+                            runCatching { ImageUtils.exportConverted(ctx, img, key, prefs) }
+                                .getOrElse {
+                                    ConvertResult(
+                                        false,
+                                        if (it is OutOfMemoryError) "الذاكرة ما تكفي لهذي الصورة، جرّب صيغة ثانية أو صورة أصغر"
+                                        else "فشل التحويل: ${it.message}",
+                                        0L, 0, 0
+                                    )
+                                }
+                        }
+                        converting = false
+                        result = r
+                        toast(ctx, r.message)
                     }
-                    converting = false
-                    result = r
-                    toast(ctx, r.message)
                 }
             }
         }
