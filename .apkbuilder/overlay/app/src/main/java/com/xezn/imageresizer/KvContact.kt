@@ -412,7 +412,7 @@ fun KvContact(revealBase: Int, accent: Color, dark: Boolean = false, onOpen: (St
             val scroll = rememberScrollState()
             val env = remember(vwDp, vhDp, d, scroll) { Env(scroll, d, vwDp, vhDp) }
             val clock = remember { KvClock() }
-            val frames = remember(dark) { FrameCache(ctx.applicationContext, dark) }
+            val frames = remember(dark) { FrameCache(ctx.applicationContext, dark && KV_KEY_STAGE) }
             // أثناء التشغيل التلقائي: السحب لنفس الاتجاه ما يغير شي، والسحب للاتجاه المعاكس يعكس الحركة
             val autoBlock = remember(clock) {
                 object : NestedScrollConnection {
@@ -1237,7 +1237,14 @@ private fun KvLoading() {
 /* ---------------- مشهد الخدمات (الشاحنة + شريط البطاقات) ---------------- */
 private class KvFrame(val bmp: Bitmap, val ground: Float)
 
-/* ---- إزالة الخلفية البيضا من الإطارات (للنسخة الداكنة) ---- */
+/**
+ * مشهد الشاحنة بالنسخة الداكنة من الصفحة:
+ *  false (الافتراضي) = نفس إطارات الفيديو الأصلية بخلفيتها البيضا بالضبط (أنقى شكل للعربة والشاحنة)
+ *  true = نشيل الخلفية البيضا من الإطارات وتظهر على الخلفية الداكنة (أقل جودة بالحواف وأبطأ)
+ */
+private const val KV_KEY_STAGE = false
+
+/* ---- إزالة الخلفية البيضا من الإطارات (للتجربة، يشتغل لو KV_KEY_STAGE = true) ---- */
 private const val KEY_W = 1024
 private const val KEY_H = 576
 /** حد "الأبيض" للخلفية المتصلة بحافة الإطار */
@@ -1455,6 +1462,8 @@ private fun KvTrack(
 ) {
     val cob = LocalAccent.current
     val pal = LocalPal.current
+    // true فقط لو المشهد داكن مع إزالة الخلفية؛ غير كذا مشهد الشاحنة يبقى بخلفيته البيضا الأصلية
+    val stageKeyed = pal.dark && KV_KEY_STAGE
     val density = LocalDensity.current
     val vwDp = env.vwDp
     val vhDp = env.vhDp
@@ -1507,7 +1516,7 @@ private fun KvTrack(
                 val l = vw / 2f - .4f * w
                 val t = .36f * sh - .448f * h
                 val line = t + .9f * h
-                drawRect(pal.paper, topLeft = Offset.Zero, size = Size(vw, min(line, sh)))
+                drawRect(if (stageKeyed) pal.paper else Color.White, topLeft = Offset.Zero, size = Size(vw, min(line, sh)))
                 if (line < sh) drawRect(pal.ground, topLeft = Offset(0f, line), size = Size(vw, sh - line))
 
                 frames.version.intValue
@@ -1525,7 +1534,7 @@ private fun KvTrack(
                     val pSrc = androidx.compose.ui.unit.IntSize(poster.width, poster.height)
                     val pOff = androidx.compose.ui.unit.IntOffset(l.roundToInt(), t.roundToInt())
                     val pDst = androidx.compose.ui.unit.IntSize(w.roundToInt(), h.roundToInt())
-                    if (pal.dark) {
+                    if (stageKeyed) {
                         drawImage(
                             poster, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = pSrc,
                             dstOffset = pOff, dstSize = pDst, colorFilter = keyCf
@@ -1544,8 +1553,8 @@ private fun KvTrack(
                 val fs = 330f * u * d
                 giantPaint.textSize = fs
                 // الفاتح: رمادي فاتح بـ DARKEN. الداكن: رمادي أفتح من الخلفية بـ LIGHTEN ويتقصّ عند الأرضية
-                giantPaint.color = if (pal.dark) android.graphics.Color.rgb(0x36, 0x36, 0x3D) else android.graphics.Color.rgb(0xE9, 0xE9, 0xE9)
-                giantPaint.blendMode = if (pal.dark) android.graphics.BlendMode.LIGHTEN else android.graphics.BlendMode.DARKEN
+                giantPaint.color = if (stageKeyed) android.graphics.Color.rgb(0x36, 0x36, 0x3D) else android.graphics.Color.rgb(0xE9, 0xE9, 0xE9)
+                giantPaint.blendMode = if (stageKeyed) android.graphics.BlendMode.LIGHTEN else android.graphics.BlendMode.DARKEN
                 val gw = giantPaint.measureText(KvCopy.GIANT.uppercase())
                 val tx = vw - r * (gw + vw)
                 val edge = .36f * sh
@@ -1554,7 +1563,7 @@ private fun KvTrack(
                 val base = top + (.8f * fs - (fm.descent - fm.ascent)) / 2f - fm.ascent
                 drawIntoCanvas {
                     val nc = it.nativeCanvas
-                    if (pal.dark) {
+                    if (stageKeyed) {
                         nc.save(); nc.clipRect(0f, 0f, vw, gy)
                         nc.drawText(KvCopy.GIANT.uppercase(), tx, base, giantPaint)
                         nc.restore()
@@ -1569,7 +1578,7 @@ private fun KvTrack(
             BasicText(
                 "${if (clock.speed < 10) "0" else ""}${clock.speed} KM/H",
                 style = TextStyle(
-                    fontFamily = MONO, fontSize = spx(11f), lineHeight = spx(11f), letterSpacing = .06f.em, color = pal.ink
+                    fontFamily = MONO, fontSize = spx(11f), lineHeight = spx(11f), letterSpacing = .06f.em, color = if (stageKeyed) pal.ink else Color(0xFF111111)
                 ),
                 modifier = Modifier
                     .padding(start = 20.dp, top = (22f + statusTopDp).dp)
