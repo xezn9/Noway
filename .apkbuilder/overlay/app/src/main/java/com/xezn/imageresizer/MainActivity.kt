@@ -180,7 +180,7 @@ fun App(settings: SettingsStore) {
                         when (index) {
                             0 -> ResizeScreen(uiForContent, settings, revealBase)
                             1 -> SizeScreen(uiForContent, settings, revealBase)
-                            2 -> FormatScreen(uiForContent, revealBase)
+                            2 -> FormatScreen(uiForContent, settings, revealBase)
                             else -> SettingsScreen(uiForContent, settings, revealBase)
                         }
                     }

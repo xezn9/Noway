@@ -845,10 +845,239 @@ fun ContactScreen(ui: UiCtx, revealBase: Int) {
     KvContact(revealBase, ui.accent, !ui.dark) { url -> openLink(ctx, url) }
 }
 
-/** تبويب "الصيغة": فارغ مؤقتاً */
+/* ------------------------------------------------------------------ */
+/*  تبويب 3: الصيغة (PNG / JPG / WebP)                                  */
+/* ------------------------------------------------------------------ */
+private val FormatKeys = listOf("PNG", "JPG", "WEBP")
+private val FormatLabels = listOf("PNG", "JPG", "WebP")
+private val FormatColors = listOf(IosColors.Purple, IosColors.Orange, IosColors.Green)
+private val FormatTitles = listOf("PNG — أعلى دقة", "JPG — جودة وحجم متوازنين", "WebP — أصغر حجم")
+private val FormatDescs = listOf(
+    "تُكبَّر الصورة إلى ضعف أبعادها بدون أي فقد في الجودة، والملف يصير أكبر.",
+    "جودة جيدة وحجم مناسب، الأفضل للاستخدام اليومي والمشاركة.",
+    "يقلّ حجم الملف كثير وتبقى الدقة والجودة عالية."
+)
+private val FormatTags = listOf("دقة أعلى • حجم أكبر", "جودة جيدة • حجم جيد", "حجم أقل • دقة عالية")
+private val FormatFooters = listOf(
+    "PNG: يرفع أبعاد الصورة 2× (بحد أقصى 36 مليون بكسل) ويحفظها بدون ضغط يفقد الجودة، فالحجم يزيد كثير. التكبير يزيد عدد البكسلات بنعومة، لكنه ما يضيف تفاصيل جديدة مو موجودة بالأصل. الشفافية تبقى محفوظة.",
+    "JPG: تبقى الأبعاد نفسها وتُحفظ بجودة 85% — جودة ممتازة بالعين وحجم جيد. الشفافية تتحول لخلفية بيضاء.",
+    "WebP: تبقى الأبعاد نفسها وتُحفظ بجودة 80% — غالباً أصغر من JPG بنفس الوضوح تقريباً. الشفافية تبقى محفوظة."
+)
+
+/** بطاقة خيار صيغة: شارة ملوّنة + عنوان + وصف + وسم، ودائرة اختيار */
 @Composable
-fun FormatScreen(ui: UiCtx, revealBase: Int) {
-    Box(Modifier.fillMaxSize())
+private fun FormatOptionCard(
+    ui: UiCtx,
+    badge: String,
+    badgeBg: Color,
+    title: String,
+    desc: String,
+    tag: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "formatCardScale"
+    )
+    val borderColor by animateColorAsState(
+        if (selected) ui.accent else Color.Transparent,
+        animationSpec = tween(220),
+        label = "formatCardBorder"
+    )
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = press; scaleY = press }
+            .clip(shape)
+            .background(ui.cardBg)
+            .background(if (selected) ui.accent.copy(alpha = 0.12f) else Color.Transparent)
+            .border(2.dp, borderColor, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(badgeBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(badge, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = ui.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(desc, color = ui.subText, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(tag, color = if (selected) ui.accent else ui.subText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (selected) ui.accent else Color.Transparent)
+                .border(2.dp, if (selected) ui.accent else ui.subText.copy(alpha = 0.5f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) Text("✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var image by remember { mutableStateOf<LoadedImage?>(null) }
+    var fmt by remember { mutableStateOf(1) } // 0 = PNG, 1 = JPG, 2 = WebP
+    var busy by remember { mutableStateOf(false) }
+    var converting by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<ConvertResult?>(null) }
+
+    val gallery = LocalGallery.current
+    fun onPicked(uri: Uri) {
+        scope.launch {
+            busy = true
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { ImageUtils.loadImage(ctx, uri) }.getOrNull()
+            }
+            busy = false
+            if (loaded != null) {
+                image = loaded
+                result = null
+            } else {
+                toast(ctx, "تعذر فتح الصورة")
+            }
+        }
+    }
+    // احتياط: مستعرض النظام لو المستعرض المدمج مو متوفر
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPicked(uri)
+    }
+
+    val current = image
+    // الأبعاد المتوقعة بعد التحويل: PNG يكبّر، والباقي نفس الأبعاد
+    val (newW, newH) = when {
+        current == null -> Pair(0, 0)
+        fmt == 0 -> ImageUtils.pngUpscaleSize(current.origW, current.origH)
+        else -> Pair(current.origW, current.origH)
+    }
+    val ratio = if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
+
+    ScreenColumn(revealBase) { c ->
+        Title(ui, "الصيغة", "اختر صورة وحوّلها إلى PNG أو JPG أو WebP", Modifier.rise(c))
+
+        Box(Modifier.fillMaxWidth().rise(c)) {
+            PickPreviewCard(ui, current, ratio, newW, newH, busy || converting) {
+                if (gallery != null) gallery.open { onPicked(it) }
+                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .rise(c),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "اختر الصيغة",
+                color = ui.subText,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            FormatKeys.indices.forEach { i ->
+                FormatOptionCard(
+                    ui = ui,
+                    badge = FormatLabels[i],
+                    badgeBg = FormatColors[i],
+                    title = FormatTitles[i],
+                    desc = FormatDescs[i],
+                    tag = FormatTags[i],
+                    selected = fmt == i,
+                    onClick = {
+                        if (fmt != i) {
+                            fmt = i
+                            result = null
+                        }
+                    }
+                )
+            }
+            IosFooter(ui, FormatFooters[fmt])
+        }
+
+        // نتيجة آخر تحويل: مقارنة الحجم والأبعاد
+        val res = result
+        if (res != null && res.ok && current != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IosGroup(ui) {
+                    IosRow(ui, "الحجم الأصلي") {
+                        Text(formatBytes(current.sizeBytes), color = ui.subText, fontSize = 17.sp)
+                    }
+                    IosDivider(ui, withIcon = false)
+                    IosRow(ui, "الحجم بعد التحويل") {
+                        Text(formatBytes(res.outBytes), color = ui.subText, fontSize = 17.sp)
+                    }
+                    IosDivider(ui, withIcon = false)
+                    IosRow(ui, "الأبعاد الجديدة") {
+                        Text("${res.outW} × ${res.outH}", color = ui.subText, fontSize = 17.sp)
+                    }
+                    if (current.sizeBytes > 0) {
+                        val pct = ((res.outBytes - current.sizeBytes) * 100.0 / current.sizeBytes).roundToInt()
+                        IosDivider(ui, withIcon = false)
+                        IosRow(ui, "التغيير بالحجم") {
+                            Text(
+                                if (pct > 0) "+$pct%" else if (pct < 0) "−${-pct}%" else "0%",
+                                color = if (pct <= 0) IosColors.Green else IosColors.Orange,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                IosFooter(ui, res.message)
+            }
+        }
+
+        GlassButton(
+            text = if (converting) "جارٍ التحويل..." else "تحويل إلى ${FormatLabels[fmt]}",
+            ui = ui,
+            enabled = !busy && !converting && current != null,
+            modifier = Modifier.fillMaxWidth().rise(c)
+        ) {
+            val img = image
+            if (img == null) {
+                toast(ctx, "اختر صورة أولاً")
+            } else {
+                val key = FormatKeys[fmt]
+                val prefs = settings.exportPrefs()
+                scope.launch {
+                    converting = true
+                    result = null
+                    val r = withContext(Dispatchers.Default) {
+                        runCatching { ImageUtils.exportConverted(ctx, img, key, prefs) }
+                            .getOrElse {
+                                ConvertResult(
+                                    false,
+                                    if (it is OutOfMemoryError) "الذاكرة ما تكفي لهذي الصورة، جرّب صيغة ثانية أو صورة أصغر"
+                                    else "فشل التحويل: ${it.message}",
+                                    0L, 0, 0
+                                )
+                            }
+                    }
+                    converting = false
+                    result = r
+                    toast(ctx, r.message)
+                }
+            }
+        }
+    }
 }
 
 /** ثيم Glasmio حول أدوات التحكم فقط */

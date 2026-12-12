@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.ImageDecoder
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -14,12 +16,14 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -34,6 +38,9 @@ class LoadedImage(
 )
 
 data class SaveResult(val ok: Boolean, val message: String)
+
+/** نتيجة تحويل الصيغة (تبويب الصيغة): حجم الملف الناتج وأبعاده عشان نعرض المقارنة */
+data class ConvertResult(val ok: Boolean, val message: String, val outBytes: Long, val outW: Int, val outH: Int)
 
 fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
@@ -146,6 +153,92 @@ object ImageUtils {
         val src = if (p.format == "PNG") decoded else flatten(decoded)
         val bytes = encode(src, p.format, 95)
         return save(ctx, bytes, img.name, p)
+    }
+
+    /* ---------------- تبويب الصيغة: PNG / JPG / WebP ---------------- */
+
+    /** PNG: تكبير الأبعاد بهذا المعامل (بدون فقد جودة)، مع حد أقصى للبكسلات عشان الذاكرة */
+    const val PNG_UPSCALE = 2.0
+    private const val PNG_MAX_PIXELS = 36_000_000L
+    private const val PNG_MAX_SIDE = 12_000
+    private const val JPG_QUALITY = 85
+    private const val WEBP_QUALITY = 80
+
+    /** الأبعاد الجديدة لصيغة PNG (تكبير 2× بحد أقصى 36 مليون بكسل و12000 بكسل للضلع). لو ما ينفع التكبير ترجّع الأصلية */
+    fun pngUpscaleSize(w: Int, h: Int): Pair<Int, Int> {
+        if (w < 1 || h < 1) return Pair(w, h)
+        var s = PNG_UPSCALE
+        s = min(s, sqrt(PNG_MAX_PIXELS.toDouble() / (w.toLong() * h.toLong()).toDouble()))
+        s = min(s, PNG_MAX_SIDE.toDouble() / max(w, h))
+        if (s < 1.1) return Pair(w, h)
+        return Pair(max(w + 1, (w * s).roundToInt()), max(h + 1, (h * s).roundToInt()))
+    }
+
+    /** تكبير ناعم على خطوات (كل خطوة أقصاها 1.5×) بفلتر عالي الجودة بدل قفزة وحدة */
+    private fun upscaleSmooth(src: Bitmap, tw: Int, th: Int): Bitmap {
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+        var cur = src
+        while (cur.width != tw || cur.height != th) {
+            val nw = if (cur.width >= tw) tw else min(tw, max(cur.width + 1, (cur.width * 1.5).roundToInt()))
+            val nh = if (cur.height >= th) th else min(th, max(cur.height + 1, (cur.height * 1.5).roundToInt()))
+            val out = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888)
+            Canvas(out).drawBitmap(cur, null, Rect(0, 0, nw, nh), paint)
+            if (cur !== src) cur.recycle()
+            cur = out
+        }
+        return cur
+    }
+
+    /**
+     * يحوّل الصورة للصيغة المطلوبة ويحفظها (حسب إعدادات الاسم والمجلد):
+     *  - PNG : تكبير الأبعاد 2× وضغط بدون فقد (الدقة أعلى، والحجم أكبر)
+     *  - JPG : نفس الأبعاد بجودة 85 (جودة جيدة وحجم جيد)، والشفافية تتحول لخلفية بيضاء
+     *  - WEBP: نفس الأبعاد بجودة 80 (حجم أصغر ودقة عالية)، والشفافية محفوظة
+     * الترميز يتم على ملف مؤقت (مو بالذاكرة) عشان الصور الكبيرة.
+     */
+    fun exportConverted(ctx: Context, img: LoadedImage, format: String, p: ExportPrefs): ConvertResult {
+        val tmp = File(ctx.cacheDir, "convert_${System.nanoTime()}.tmp")
+        try {
+            var bmp = decodeFull(ctx, img.uri)
+            when (format) {
+                "PNG" -> {
+                    val (tw, th) = pngUpscaleSize(bmp.width, bmp.height)
+                    if (tw != bmp.width || th != bmp.height) {
+                        val up = upscaleSmooth(bmp, tw, th)
+                        bmp.recycle()
+                        bmp = up
+                    }
+                }
+                "JPG" -> {
+                    val flat = flatten(bmp)
+                    if (flat !== bmp) {
+                        bmp.recycle()
+                        bmp = flat
+                    }
+                }
+            }
+            val outW = bmp.width
+            val outH = bmp.height
+            val cf = when (format) {
+                "PNG" -> Bitmap.CompressFormat.PNG
+                "WEBP" -> Bitmap.CompressFormat.WEBP_LOSSY
+                else -> Bitmap.CompressFormat.JPEG
+            }
+            val quality = when (format) {
+                "PNG" -> 100
+                "WEBP" -> WEBP_QUALITY
+                else -> JPG_QUALITY
+            }
+            val encoded = BufferedOutputStream(FileOutputStream(tmp), 256 * 1024).use { bmp.compress(cf, quality, it) }
+            if (!encoded) return ConvertResult(false, "فشل ترميز الصورة", 0L, 0, 0)
+            val total = tmp.length()
+            val r = saveStream(ctx, img.name, p, total, format) { os ->
+                FileInputStream(tmp).use { it.copyTo(os, 256 * 1024) }
+            }
+            return ConvertResult(r.ok, r.message, if (r.ok) total else 0L, outW, outH)
+        } finally {
+            runCatching { tmp.delete() }
+        }
     }
 
     fun exportToSize(ctx: Context, img: LoadedImage, targetBytes: Long, p: ExportPrefs): SaveResult {
@@ -331,10 +424,12 @@ object ImageUtils {
         originalName: String,
         p: ExportPrefs,
         totalBytes: Long,
+        formatOverride: String? = null,
         write: (OutputStream) -> Unit
     ): SaveResult {
-        val ext = if (p.format == "PNG") "png" else "jpg"
-        val mime = if (p.format == "PNG") "image/png" else "image/jpeg"
+        val fmt = (formatOverride ?: p.format).uppercase(Locale.US)
+        val ext = when (fmt) { "PNG" -> "png"; "WEBP" -> "webp"; else -> "jpg" }
+        val mime = when (fmt) { "PNG" -> "image/png"; "WEBP" -> "image/webp"; else -> "image/jpeg" }
         val rawName = if (p.useCustomName && p.customName.isNotBlank()) p.customName else originalName
         val base = sanitize(rawName).ifBlank { "image" }
 
