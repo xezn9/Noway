@@ -6,6 +6,9 @@ import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.zIndex
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -382,12 +385,12 @@ private fun DimensionCard(
 }
 
 /*
- * انيميشن زر القفل: منقول من فيديو زر الثيم (قمر <-> شمس) فريم بفريم (60fps):
- *  - اللمس: الدائرة تكبر 1.064 وتثبت.
- *  - التبديل: تكبر لين 1.17 (بنفس لحظة تبدّل اللون)، الأيقونة القديمة تختفي فجأة،
- *    والجديدة تطلع من ضبابية كبيرة (قطرة) وتتحدد خلال ~85ms.
- *  - بعدها الدائرة تنزل فجأة لـ 1.065 وتستقر على 1.0 خلال 4 فريمات.
- * الأرقام (ms من لحظة الضغط) مقاسة من الفيديو.
+ * انيميشن زر القفل: نفس انيميشن زر "تحرير <-> صح"، مقاس من الفيديو فريم بفريم.
+ *  - القفل (مثل تحرير -> صح): الزر ينتفخ ويتمطط، اللون يتعبى، الأيقونة القديمة تتغبش وتختفي
+ *    والجديدة تطلع من الضبابية.
+ *  - الفتح (مثل صح -> تحرير): يتمطط أعرض ويرجع، واللون يرجع رمادي.
+ * لمعة اللمس والانضغاط من زر Glasmio الزجاجي نفسه.
+ * الأوقات بالـ ms من لحظة التبديل.
  */
 private class LockKf(private val t: FloatArray, private val v: FloatArray) {
     fun at(x: Float): Float {
@@ -402,92 +405,117 @@ private class LockKf(private val t: FloatArray, private val v: FloatArray) {
     }
 }
 
-private const val LOCK_TOTAL_MS = 250f
-private const val LOCK_PRESS_SCALE = 1.064f
-/** أقصى بلور للأيقونة (dp) وقت ما تكون قطرة */
-private const val LOCK_BLUR_DP = 5f
+/** أزواج (وقت، قيمة) */
+private fun lockKf(vararg p: Number) = LockKf(
+    FloatArray(p.size / 2) { p[it * 2].toFloat() },
+    FloatArray(p.size / 2) { p[it * 2 + 1].toFloat() }
+)
 
-private val LockScaleKf = LockKf(
-    floatArrayOf(0f, 50f, 67f, 83f, 100f, 117f, 167f, 183f, 200f, 217f, 233f, 250f),
-    floatArrayOf(1.064f, 1.064f, 1.11f, 1.11f, 1.14f, 1.17f, 1.17f, 1.065f, 1.052f, 1.036f, 1.016f, 1f)
+private const val LOCK_TOTAL_MS = 520f
+
+/** حركة اتجاه واحد (قفل أو فتح) */
+private class LockMotion(
+    val width: LockKf, val height: LockKf,
+    /** مقدار اللون البرتقالي 0..1 */
+    val tint: LockKf,
+    /** لمعة بيضاء فوق اللون */
+    val flash: LockKf,
+    val oldAlpha: LockKf, val oldBlur: LockKf, val oldScale: LockKf,
+    val newAlpha: LockKf, val newBlur: LockKf, val newScale: LockKf
 )
-private val LockOldAlphaKf = LockKf(floatArrayOf(0f, 100f, 117f), floatArrayOf(1f, 1f, 0f))
-private val LockOldBlurKf = LockKf(floatArrayOf(0f, 100f, 117f), floatArrayOf(0f, 0f, 0.5f))
-private val LockNewAlphaKf = LockKf(
-    floatArrayOf(0f, 100f, 117f, 150f, 167f, 183f, 200f),
-    floatArrayOf(0f, 0f, 0.45f, 0.55f, 0.8f, 0.9f, 1f)
+
+// تغبيش الأيقونات بـ dp
+private val Locking = LockMotion(
+    width = lockKf(0, 1, 51, 1.06f, 100, 1.28f, 117, 1.33f, 151, 1.29f, 185, 1.2f, 235, 1.08f,
+        303, .98f, 340, .955f, 386, .975f, 436, .985f, 469, 1),
+    height = lockKf(0, 1, 51, 1.03f, 84, 1.09f, 117, 1.15f, 168, 1.15f, 203, 1.12f, 251, 1.06f,
+        303, 1.02f, 359, 1, 386, .99f, 436, .99f, 469, 1),
+    tint = lockKf(0, 0, 20, .07f, 51, .25f, 67, .45f, 84, .85f, 100, 1),
+    flash = lockKf(0, 0, 84, .05f, 117, .13f, 200, .14f, 251, .09f, 320, .05f, 470, 0),
+    oldAlpha = lockKf(0, 1, 51, 1, 67, .75f, 84, .4f, 100, .12f, 117, 0),
+    oldBlur = lockKf(0, 0, 20, .33f, 51, 1.33f, 67, 3, 84, 5.33f, 117, 6.67f),
+    oldScale = lockKf(0, 1, 51, 1, 84, .86f),
+    newAlpha = lockKf(0, 0, 67, 0, 84, .12f, 100, .3f, 117, .45f, 151, .65f, 168, .85f, 203, 1),
+    newBlur = lockKf(0, 6, 100, 5.33f, 134, 4, 168, 2.33f, 203, .83f, 251, 0),
+    newScale = lockKf(0, .8f, 84, .82f, 117, .9f, 168, 1)
 )
-private val LockNewBlurKf = LockKf(
-    floatArrayOf(0f, 100f, 117f, 150f, 167f, 183f, 200f),
-    floatArrayOf(1f, 1f, 1f, 1f, 0.5f, 0.35f, 0f)
+
+private val Unlocking = LockMotion(
+    width = lockKf(0, 1, 64, 1.1f, 81, 1.2f, 101, 1.36f, 150, 1.42f, 200, 1.4f, 232, 1.26f,
+        267, 1.13f, 317, 1.02f, 366, .96f, 433, .96f, 500, .99f, 520, 1),
+    height = lockKf(0, 1, 15, 1.02f, 64, 1.05f, 101, 1.15f, 166, 1.14f, 232, 1.06f, 299, 1,
+        350, .985f, 433, .985f, 449, 1),
+    tint = lockKf(0, 1, 64, 1, 81, .95f, 101, .44f, 119, .32f, 150, .23f, 166, .17f, 200, .11f,
+        216, .06f, 240, .02f, 282, 0),
+    flash = lockKf(0, .12f, 64, .08f, 101, 0),
+    oldAlpha = lockKf(0, 1, 64, .85f, 81, .5f, 101, 0),
+    oldBlur = lockKf(0, 0, 15, 0, 64, 1.33f, 81, 3.33f, 101, 6),
+    oldScale = lockKf(0, 1, 64, 1, 81, .9f, 101, .8f),
+    newAlpha = lockKf(0, 0, 81, 0, 101, .4f, 119, .65f, 150, .75f, 166, .75f, 200, .9f, 216, 1),
+    newBlur = lockKf(0, 6, 101, 6, 119, 4, 150, 3.33f, 166, 2, 200, 1, 216, .5f, 232, 0),
+    newScale = lockKf(0, .8f, 101, .8f, 119, .92f, 150, 1)
 )
 
 @Composable
-private fun LockGlyph(ui: UiCtx, locked: Boolean, alpha: Float, blur: Float) {
+private fun LockGlyph(ui: UiCtx, locked: Boolean, alpha: Float, blur: Float, scale: Float) {
     AppIcon(
         if (locked) R.drawable.ic_row_lock else R.drawable.ic_row_unlock,
         24.dp,
         modifier = Modifier.graphicsLayer {
             this.alpha = alpha
-            val sc = 0.9f + 0.1f * (1f - blur.coerceIn(0f, 1f))
-            scaleX = sc
-            scaleY = sc
-            renderEffect = blurEffect(LOCK_BLUR_DP.dp.toPx() * blur)
+            scaleX = scale
+            scaleY = scale
+            renderEffect = blurEffect(blur.dp.toPx())
         },
         tint = if (locked) Color.White else ui.subText
     )
 }
 
-/** الدائرة البرتقالية اللي بين البطاقتين: قفل/فتح النسبة. */
+/** الزر الزجاجي (Glasmio) اللي بين البطاقتين: قفل/فتح النسبة. */
 @Composable
 private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) LOCK_PRESS_SCALE else 1f,
-        animationSpec = tween(50),
-        label = "lockPress"
-    )
-
-    // ساعة الانيميشن بالـ ms: LOCK_TOTAL_MS = منتهي. أول تركيب ما يشغّل شي، وكل تبديل يبدأها من الصفر.
+    // ساعة الانيميشن بالـ ms: LOCK_TOTAL_MS = منتهي. أول تركيب ما يشغّل شي.
     val clock = remember { Animatable(LOCK_TOTAL_MS) }
-    var first by remember { mutableStateOf(true) }
+    var settled by remember { mutableStateOf(locked) }
     LaunchedEffect(locked) {
-        if (first) {
-            first = false
-            return@LaunchedEffect
+        if (settled != locked) {
+            clock.snapTo(0f)
+            settled = locked
+            clock.animateTo(LOCK_TOTAL_MS, tween(LOCK_TOTAL_MS.toInt(), easing = LinearEasing))
         }
-        clock.snapTo(0f)
-        clock.animateTo(LOCK_TOTAL_MS, tween(LOCK_TOTAL_MS.toInt(), easing = LinearEasing))
     }
 
-    val t = clock.value
+    // الفريم الأول بعد الضغط يبدأ من الصفر (بدون ومضة للحالة الجديدة)
+    val t = if (settled != locked) 0f else clock.value
     val animating = t < LOCK_TOTAL_MS
-    val scale = if (animating) LockScaleKf.at(t) else pressScale
+    val motion = if (locked) Locking else Unlocking
 
-    fun bgFor(l: Boolean) = if (l) IosColors.Orange else ui.cardBg
-    fun borderFor(l: Boolean) = if (l) IosColors.Orange.copy(alpha = 0f) else ui.dividerColor
-    // تبدّل اللون: فريم وحد بنفس لحظة بداية التكبير (من الفيديو)
-    val p = if (animating) seg(t, 50f, 67f) else 1f
-    val bg = lerp(bgFor(!locked), bgFor(locked), p)
-    val borderColor = lerp(borderFor(!locked), borderFor(locked), p)
+    // نفس الألوان القديمة: برتقالي للمقفول ولون البطاقة لغير المقفول
+    val tint = if (animating) motion.tint.at(t) else if (locked) 1f else 0f
+    val flash = if (animating) motion.flash.at(t) else 0f
+    val color = lerp(lerp(ui.cardBg, IosColors.Orange, tint), Color.White, flash)
 
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, borderColor, CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onToggle),
-        contentAlignment = Alignment.Center
-    ) {
-        if (animating) {
-            // القديمة تختفي فجأة، والجديدة تطلع من قطرة ضبابية وتتحدد
-            LockGlyph(ui, !locked, LockOldAlphaKf.at(t), LockOldBlurKf.at(t))
-            LockGlyph(ui, locked, LockNewAlphaKf.at(t), LockNewBlurKf.at(t))
-        } else {
-            LockGlyph(ui, locked, 1f, 0f)
+    val width = if (animating) motion.width.at(t) else 1f
+    val height = if (animating) motion.height.at(t) else 1f
+
+    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+        GlasmioControls(ui) {
+            GlasmioIconButton(
+                onClick = onToggle,
+                // requiredSize: يتمطط فعلياً (كبسولة) بدون ما يحرك البطاقتين ولا يشوّه الأيقونة
+                modifier = Modifier.requiredSize(44.dp * width, 44.dp * height),
+                backdrop = rememberCanvasBackdrop(ui.cardBg),
+                navigationSurfaceColor = color,
+                navigationSurfaceAlphaMultiplier = 1f,
+                size = 44.dp
+            ) {
+                if (animating) {
+                    LockGlyph(ui, !locked, motion.oldAlpha.at(t), motion.oldBlur.at(t), motion.oldScale.at(t))
+                    LockGlyph(ui, locked, motion.newAlpha.at(t), motion.newBlur.at(t), motion.newScale.at(t))
+                } else {
+                    LockGlyph(ui, locked, 1f, 0f, 1f)
+                }
+            }
         }
     }
 }
@@ -574,7 +602,7 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     },
                     modifier = Modifier.weight(1f)
                 )
-                Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(56.dp).zIndex(1f), contentAlignment = Alignment.Center) {
                     RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio }
                 }
                 DimensionCard(
