@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 
 val AccentColors: List<Color> = listOf(
     Color(0xFF2D6BFF), Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFFEF4444),
@@ -56,8 +57,17 @@ class SettingsStore(context: Context) {
         private set
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
-    /** true = خلفية منقطة (الافتراضي)، false = خلفية سوداء سادة */
-    var dotsBackground by mutableStateOf(prefs.getBoolean("bg_dots", true))
+    /**
+     * نمط الخلفية: 0 = سادة، 1 = منقطة (الافتراضي)، 2 = شبكية (مربعات صغيرة).
+     * للمستخدمين القدام: لو ما فيه "bg_style" نحوّل قيمة "bg_dots" القديمة (true = منقطة، false = سادة).
+     */
+    var bgStyle by mutableIntStateOf(
+        if (prefs.contains("bg_style")) prefs.getInt("bg_style", 1).coerceIn(0, 2)
+        else if (prefs.getBoolean("bg_dots", true)) 1 else 0
+    )
+        private set
+    /** true = الشريط السفلي يصغر شوي لما تنزل بالصفحة ويرجع لما تطلع (الافتراضي) */
+    var barShrinkEnabled by mutableStateOf(prefs.getBoolean("bar_shrink", true))
         private set
     var accentIndex by mutableIntStateOf(prefs.getInt("accent_index", 0).coerceIn(0, AccentColors.size - 1))
         private set
@@ -76,6 +86,17 @@ class SettingsStore(context: Context) {
         // التحديث من النسخة القديمة (6 أيقونات): لو المحفوظ كان خارج الخمس الجديدات، فعّل أقرب أيقونة صالحة
         // عشان ما يختفي التطبيق من الشاشة الرئيسية.
         if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) updateIcon(iconIndex)
+        // لو اللون المستخدم جاهز (مو مخصص)، نسب اللون المخصص تتطابق معه
+        if (!customAccent) syncCustomFromPreset(accentIndex)
+    }
+
+    /** يحط نسب (الدرجة/التشبّع/السطوع) حق اللون المخصص مساوية للون جاهز، بدون ما يفعّل اللون المخصص */
+    private fun syncCustomFromPreset(index: Int) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(AccentColors[index].toArgb(), hsv)
+        accentHue = hsv[0].coerceIn(0f, 359.9f)
+        accentSat = hsv[1].coerceIn(0f, 1f)
+        accentVal = hsv[2].coerceIn(0f, 1f)
     }
     var refraction by mutableFloatStateOf(prefs.getFloat("glass_refraction", 0.5f))
         private set
@@ -116,9 +137,14 @@ class SettingsStore(context: Context) {
         prefs.edit().putString("folder_path", value).apply()
     }
 
-    fun updateDotsBackground(value: Boolean) {
-        dotsBackground = value
-        prefs.edit().putBoolean("bg_dots", value).apply()
+    fun updateBgStyle(value: Int) {
+        bgStyle = value.coerceIn(0, 2)
+        prefs.edit().putInt("bg_style", bgStyle).apply()
+    }
+
+    fun updateBarShrink(value: Boolean) {
+        barShrinkEnabled = value
+        prefs.edit().putBoolean("bar_shrink", value).apply()
     }
 
     fun updateDarkMode(value: Boolean) {
@@ -134,7 +160,15 @@ class SettingsStore(context: Context) {
     fun updateAccent(value: Int) {
         accentIndex = value
         customAccent = false
-        prefs.edit().putInt("accent_index", value).putBoolean("accent_custom", false).apply()
+        // اللون المخصص ياخذ نفس اللون اللي اخترته (النسب تتغير وتصير مثله)
+        syncCustomFromPreset(value)
+        prefs.edit()
+            .putInt("accent_index", value)
+            .putBoolean("accent_custom", false)
+            .putFloat("accent_h", accentHue)
+            .putFloat("accent_s", accentSat)
+            .putFloat("accent_v", accentVal)
+            .apply()
     }
 
     fun updateCustomAccent(h: Float = accentHue, s: Float = accentSat, v: Float = accentVal) {

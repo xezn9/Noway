@@ -60,7 +60,8 @@ class LiveBackground private constructor(
     dim: Int,
     private val reactive: Boolean,
     litColor: Int,
-    dotColor: Int
+    dotColor: Int,
+    grid: Boolean = false
 ) : Drawable() {
 
     private val dots = Paint()
@@ -86,20 +87,46 @@ class LiveBackground private constructor(
     private val wave = Paint()
 
     init {
-        // Una baldosa con un punto en medio; el shader la repite por toda la pantalla.
-        val cell = max(8, (22 * dp).roundToInt())
-        val b = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = (dim shl 24) or (dotColor and 0xFFFFFF)
-        c.drawCircle(cell / 2f, cell / 2f, max(1f, 0.9f * dp), p)
-        dots.shader = BitmapShader(b, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-        run {
-            val l = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
-            p.color = litColor
-            Canvas(l).drawCircle(cell / 2f, cell / 2f, max(1.5f, 1.7f * dp), p)
-            litDots = BitmapShader(l, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        if (grid) {
+            // خلفية شبكية (ورق مربعات): بلاطة فيها خطين رفيعين (علوي ويساري) والتكرار يكمّل المربعات الصغيرة.
+            // الخطوط تشتعل بلون التطبيق تحت الإصبع وبالأضواء المتحركة، مثل النقاط بالضبط.
+            val cell = max(8, (20 * dp).roundToInt())
+            val line = max(1, (0.55f * dp).roundToInt())
+            dots.shader = BitmapShader(
+                gridTile(cell, line, (dim shl 24) or (dotColor and 0xFFFFFF)),
+                Shader.TileMode.REPEAT, Shader.TileMode.REPEAT
+            )
+            litDots = BitmapShader(
+                gridTile(cell, line + 1, litColor),
+                Shader.TileMode.REPEAT, Shader.TileMode.REPEAT
+            )
+        } else {
+            // Una baldosa con un punto en medio; el shader la repite por toda la pantalla.
+            val cell = max(8, (22 * dp).roundToInt())
+            val b = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = (dim shl 24) or (dotColor and 0xFFFFFF)
+            c.drawCircle(cell / 2f, cell / 2f, max(1f, 0.9f * dp), p)
+            dots.shader = BitmapShader(b, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            run {
+                val l = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
+                p.color = litColor
+                Canvas(l).drawCircle(cell / 2f, cell / 2f, max(1.5f, 1.7f * dp), p)
+                litDots = BitmapShader(l, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            }
         }
+    }
+
+    /** بلاطة مربعة فيها خط أفقي بأعلاها وخط عمودي بيسارها (بدون تداخل بالزاوية عشان ما يزيد الشفافية هناك). */
+    private fun gridTile(cell: Int, line: Int, color: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val gp = Paint()
+        gp.color = color
+        cv.drawRect(0f, 0f, cell.toFloat(), line.toFloat(), gp)
+        cv.drawRect(0f, line.toFloat(), line.toFloat(), cell.toFloat(), gp)
+        return bmp
     }
 
     /**
@@ -267,8 +294,8 @@ class LiveBackground private constructor(
             LiveBackground(base, dp, 0x2A, true, litColor, dotColor)
 
         /** Igual que [dots], pero con las luces que se mueven solas (páginas principales). */
-        fun ambient(base: Int, dp: Float, hero: Boolean, litColor: Int, dotColor: Int): LiveBackground {
-            val b = LiveBackground(base, dp, if (hero) 0x2A else 0x1A, true, litColor, dotColor)
+        fun ambient(base: Int, dp: Float, hero: Boolean, litColor: Int, dotColor: Int, grid: Boolean = false): LiveBackground {
+            val b = LiveBackground(base, dp, if (hero) 0x2A else 0x1A, true, litColor, dotColor, grid)
             b.ambient = true
             return b
         }
@@ -281,16 +308,22 @@ class LiveBackground private constructor(
 
 /** ينشئ الخلفية حسب الوضع (داكن = أسود + نقاط بيضاء، فاتح = أبيض + نقاط سوداء) ويشغّل الحركة. */
 @Composable
-fun rememberLiveBackground(dark: Boolean, accent: Color, paused: () -> Boolean = { false }): LiveBackground {
+fun rememberLiveBackground(
+    dark: Boolean,
+    accent: Color,
+    grid: Boolean = false,                 // true = خلفية شبكية (مربعات) بدل النقاط
+    paused: () -> Boolean = { false }
+): LiveBackground {
     val density = LocalDensity.current.density
     val litColor = accent.toArgb()
-    val bg = remember(dark, litColor, density) {
+    val bg = remember(dark, litColor, density, grid) {
         LiveBackground.ambient(
             base = if (dark) 0xFF000000.toInt() else 0xFFF4F4F7.toInt(),
             dp = density,
             hero = false,                    // true = نقاط أوضح (0x2A بدل 0x1A)
             litColor = litColor,
-            dotColor = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+            dotColor = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(),
+            grid = grid
         )
     }
     // الحركة تتوقف طول انيميشن تبديل الثيم (الشاشة مغطاة بصورة، والحركة تحتها تاكل من ميزانية الإطار).

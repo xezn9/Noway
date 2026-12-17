@@ -1,5 +1,11 @@
 package com.xezn.imageresizer
 
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
@@ -27,6 +33,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -67,12 +74,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,6 +117,9 @@ import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
 import com.xezn.imageresizer.anim.blurEffect
 import com.xezn.imageresizer.anim.seg
+import com.xezn.imageresizer.liquid.LiveBackgroundLayer
+import com.xezn.imageresizer.liquid.liveBackgroundTouch
+import com.xezn.imageresizer.liquid.rememberLiveBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -144,6 +156,11 @@ private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
     }
 }
 
+/** الصفحة توقف بالضبط وين ما ينرفع الإصبع */
+private object NoFling : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float = 0f
+}
+
 /**
  * الصفحة تتمدد على كامل الشاشة: الـ padding حق شريط الحالة وشريط التنقل "داخل" الـ scroll،
  * فالمحتوى يمر تحت الشريطين بدل ما ينقص عند حافتهم.
@@ -152,6 +169,7 @@ private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
 private fun ScreenColumn(
     revealBase: Int,
     scrollState: ScrollState = rememberScrollState(),
+    fling: FlingBehavior? = null,
     content: @Composable ColumnScope.(Cascade) -> Unit
 ) {
     val cascade = remember { Cascade(revealBase) }
@@ -159,7 +177,7 @@ private fun ScreenColumn(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
-            .verticalScroll(scrollState)
+            .verticalScroll(scrollState, flingBehavior = fling ?: ScrollableDefaults.flingBehavior())
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 130.dp),
@@ -505,10 +523,10 @@ private fun RatioLockButton(ui: UiCtx, locked: Boolean, onToggle: () -> Unit) {
     val animating = t < LOCK_TOTAL_MS
     val motion = if (locked) Locking else Unlocking
 
-    // نفس الألوان القديمة: برتقالي للمقفول ولون البطاقة لغير المقفول
+    // بلون التطبيق للمقفول ولون البطاقة لغير المقفول
     val tint = if (animating) motion.tint.at(t) else if (locked) 1f else 0f
     val flash = if (animating) motion.flash.at(t) else 0f
-    val color = lerp(lerp(ui.cardBg, IosColors.Orange, tint), Color.White, flash)
+    val color = lerp(lerp(ui.cardBg, ui.accent, tint), Color.White, flash)
 
     val width = if (animating) motion.width.at(t) else 1f
     val height = if (animating) motion.height.at(t) else 1f
@@ -581,32 +599,37 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ratio = if (w > 0 && h > 0) w.toFloat() / h.toFloat()
     else if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
-
-        // بطاقة المعاينة = زر اختيار الصورة
-        Box(Modifier.fillMaxWidth().rise(c)) {
-            PickPreviewCard(ui, current, ratio, w, h, busy) {
-                if (gallery != null) gallery.open { onPicked(it) }
-                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        // الصورة المختارة تطلع بالوراء مغبّشة وتختفي تدريجياً من الأسفل (نفس شاشة الصيغة)
+        Crossfade(targetState = current, animationSpec = tween(500), label = "bg") { img ->
+            if (img != null) FormatBackdropImage(img, ui.dark, scroll)
         }
 
-        // العرض | قفل النسبة | الطول
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DimensionCard(
+        ScreenColumn(revealBase, scroll) { c ->
+            Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
+
+            // منصّة المخطط: الإطار يتمدد حياً مع خطوط القياس (ونفسها زر اختيار/تغيير الصورة)
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                DimStage(ui, current, w, h, busy) {
+                    if (gallery != null) gallery.open { onPicked(it) }
+                    else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            }
+
+            // العرض والطول: صفّان يربطهم قوس فيه زر القفل
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rise(c),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DimInputs(
                     ui = ui,
-                    title = "العرض",
-                    icon = R.drawable.ic_row_width,
-                    iconBg = IosColors.Indigo,
-                    value = wText,
-                    onChange = { v ->
+                    wText = wText,
+                    hText = hText,
+                    locked = lockRatio,
+                    onW = { v ->
                         val d = v.filter { it.isDigit() }.take(5)
                         wText = d
                         val img = image
@@ -615,18 +638,7 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                             hText = max(1, (num.toDouble() * img.origH / img.origW).roundToInt()).toString()
                         }
                     },
-                    modifier = Modifier.weight(1f)
-                )
-                Box(Modifier.width(56.dp).zIndex(1f), contentAlignment = Alignment.Center) {
-                    RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio }
-                }
-                DimensionCard(
-                    ui = ui,
-                    title = "الطول",
-                    icon = R.drawable.ic_row_height,
-                    iconBg = IosColors.Purple,
-                    value = hText,
-                    onChange = { v ->
+                    onH = { v ->
                         val d = v.filter { it.isDigit() }.take(5)
                         hText = d
                         val img = image
@@ -635,76 +647,71 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                             wText = max(1, (num.toDouble() * img.origW / img.origH).roundToInt()).toString()
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    lockButton = { RatioLockButton(ui, lockRatio) { lockRatio = !lockRatio } }
+                )
+                IosFooter(
+                    ui,
+                    if (lockRatio) "الأبعاد بالبكسل. النسبة مقفلة: تغيير قياس يعدّل الثاني تلقائياً."
+                    else "الأبعاد بالبكسل. النسبة غير مقفلة: كل قياس مستقل عن الثاني."
                 )
             }
-            IosFooter(
-                ui,
-                if (lockRatio) "الأبعاد بالبكسل. النسبة مقفلة: تغيير قياس يعدّل الثاني تلقائياً."
-                else "الأبعاد بالبكسل. النسبة غير مقفلة: كل قياس مستقل عن الثاني."
-            )
-        }
 
-        // عجلة التحجيم السريع (من FeatureWheel في HyperSpring)
-        val activeScale = if (current != null && w > 0 && h > 0) {
-            ScaleSteps.indexOfFirst { p ->
-                scaledDim(current.origW, p) == w && scaledDim(current.origH, p) == h
-            }.takeIf { it >= 0 }
-        } else null
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rise(c),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                "تحجيم سريع",
-                color = ui.subText,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-            ScaleWheel(
+            // مسطرة التحجيم السريع: انقر أو اسحب المؤشر
+            val activeScale = if (current != null && w > 0 && h > 0) {
+                ScaleSteps.indexOfFirst { p ->
+                    scaledDim(current.origW, p) == w && scaledDim(current.origH, p) == h
+                }.takeIf { it >= 0 }
+            } else null
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rise(c),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "تحجيم سريع",
+                    color = ui.subText,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                ScaleRuler(
+                    ui = ui,
+                    steps = ScaleSteps,
+                    activeIndex = activeScale,
+                    enabled = current != null,
+                    onPick = { idx ->
+                        val img = image
+                        if (img != null) {
+                            wText = scaledDim(img.origW, ScaleSteps[idx]).toString()
+                            hText = scaledDim(img.origH, ScaleSteps[idx]).toString()
+                        }
+                    }
+                )
+                IosFooter(ui, "انقر على نسبة أو اسحب المؤشر، وتنطبق على العرض والطول مباشرة.")
+            }
+
+            GlassButton(
+                text = if (busy) "جارٍ التصدير..." else "تصدير الصورة",
                 ui = ui,
-                labels = ScaleSteps.map { "$it%" },
-                subLabels = ScaleSteps.map { p ->
-                    if (current != null) "${scaledDim(current.origW, p)} × ${scaledDim(current.origH, p)}" else ""
-                },
-                activeIndex = activeScale,
-                enabled = current != null,
-                initialIndex = ScaleSteps.indexOf(100),
-                resetKey = current?.uri,
-                onSettled = { idx ->
-                    val img = image
-                    if (img != null) {
-                        wText = scaledDim(img.origW, ScaleSteps[idx]).toString()
-                        hText = scaledDim(img.origH, ScaleSteps[idx]).toString()
+                enabled = !busy && current != null,
+                modifier = Modifier.fillMaxWidth().rise(c)
+            ) {
+                val img = image
+                if (img == null) {
+                    toast(ctx, "اختر صورة أولاً")
+                } else if (w < 1 || h < 1 || w > 12000 || h > 12000 || w.toLong() * h > 50_000_000L) {
+                    toast(ctx, "أبعاد غير صالحة (الحد الأقصى 12000 بكسل وأقل من 50 مليون بكسل)")
+                } else {
+                    val prefs = settings.exportPrefs()
+                    scope.launch {
+                        busy = true
+                        val result = withContext(Dispatchers.Default) {
+                            runCatching { ImageUtils.exportResized(ctx, img, w, h, prefs) }
+                                .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
+                        }
+                        busy = false
+                        toast(ctx, result.message)
                     }
-                }
-            )
-            IosFooter(ui, "لفّ العجلة واختر النسبة، وتنطبق على العرض والطول مباشرة.")
-        }
-
-        GlassButton(
-            text = if (busy) "جارٍ التصدير..." else "تصدير الصورة",
-            ui = ui,
-            enabled = !busy && current != null,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            val img = image
-            if (img == null) {
-                toast(ctx, "اختر صورة أولاً")
-            } else if (w < 1 || h < 1 || w > 12000 || h > 12000 || w.toLong() * h > 50_000_000L) {
-                toast(ctx, "أبعاد غير صالحة (الحد الأقصى 12000 بكسل وأقل من 50 مليون بكسل)")
-            } else {
-                val prefs = settings.exportPrefs()
-                scope.launch {
-                    busy = true
-                    val result = withContext(Dispatchers.Default) {
-                        runCatching { ImageUtils.exportResized(ctx, img, w, h, prefs) }
-                            .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
-                    }
-                    busy = false
-                    toast(ctx, result.message)
                 }
             }
         }
@@ -746,93 +753,121 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val current = image
     val ratio = if (current != null) current.origW.toFloat() / current.origH.toFloat() else 1f
 
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
+    // نهاية المقياس = الحجم الأصلي للصورة (أو 10 MB إذا ما فيه صورة)
+    val refBytes = if (current != null) {
+        max(current.sizeBytes.toDouble(), 64.0 * 1024.0).coerceAtMost(MAX_TARGET_BYTES)
+    } else MAX_TARGET_BYTES
 
-        Section(c, ui) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                PreviewBox(ui, current, ratio)
-                if (current != null) {
-                    Text(
-                        text = "الحجم الحالي: ${formatBytes(current.sizeBytes)}   |   ${current.origW} × ${current.origH}",
-                        color = ui.subText,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+    // تنبيه "أقصى شيء 10 ميجابايت": يطلع لحظات وبعدها يختفي
+    var limitHint by remember { mutableStateOf(false) }
+    var limitTick by remember { mutableStateOf(0) }
+    LaunchedEffect(limitTick) {
+        if (limitTick > 0) {
+            limitHint = true
+            delay(2600)
+            limitHint = false
+        }
+    }
+
+    // سحب المقبض أو الضغط على نسبة جاهزة: يختار KB أو MB تلقائياً حسب الحجم
+    fun setBytes(raw: Double) {
+        val b = if (raw > MAX_TARGET_BYTES) { limitTick++; MAX_TARGET_BYTES } else raw
+        val useMb = b >= 1024.0 * 1024.0
+        unit = if (useMb) 1 else 0
+        sizeText = sizeNumText(b / (if (useMb) 1024.0 * 1024.0 else 1024.0))
+    }
+
+    fun openPicker() {
+        if (gallery != null) gallery.open { onPicked(it) }
+        else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        // الصورة المختارة تطلع بالوراء مغبّشة وتختفي تدريجياً من الأسفل (نفس شاشة الصيغة)
+        Crossfade(targetState = current, animationSpec = tween(500), label = "bg") { img ->
+            if (img != null) FormatBackdropImage(img, ui.dark, scroll)
+        }
+
+        ScreenColumn(revealBase, scroll) { c ->
+            Title(ui, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
+
+            // شريط الملف (نفسه زر اختيار/تغيير الصورة)
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                SizeFileStrip(ui, current, busy) { openPicker() }
             }
-        }
 
-        GlassButton(
-            text = if (busy) "جارٍ التحميل..." else if (current == null) "اختيار صورة" else "تغيير الصورة",
-            ui = ui,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            if (gallery != null) gallery.open { onPicked(it) }
-            else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-
-        Section(
-            c, ui,
-            footer = "يطلع الملف بالحجم المطلوب بالضبط (بالبايت)، وإذا الحجم أكبر من الصورة يُضاف حشو غير مرئي ولا يتأثر شكل الصورة. وإذا أصغر منها تُضغط بأعلى جودة ممكنة، وصيغة PNG لا تدعم ضبط الجودة فتُصغَّر الأبعاد تلقائياً. الحجم محسوب بنظام 1 KB = 1024 بايت."
-        ) {
-            IosFieldRow(
-                ui = ui,
-                title = "الحجم المطلوب",
-                value = sizeText,
-                placeholder = "0",
-                keyboardType = KeyboardType.Decimal,
-                icon = R.drawable.ic_tab_size,
-                iconBg = IosColors.Blue,
-                onChange = { v -> sizeText = v.filter { it.isDigit() || it == '.' }.take(8) }
-            )
-            IosDivider(ui)
-            IosMenuRow(
-                ui = ui,
-                title = "الوحدة",
-                options = listOf("كيلوبايت (KB)", "ميجابايت (MB)"),
-                selected = unit,
-                onSelect = { unit = it },
-                icon = R.drawable.ic_tab_resize,
-                iconBg = IosColors.Green
-            )
-        }
-
-        GlassButton(
-            text = if (busy) "جارٍ المعالجة..." else "ضغط وتصدير",
-            ui = ui,
-            enabled = !busy && current != null,
-            modifier = Modifier.fillMaxWidth().rise(c)
-        ) {
-            val img = image
-            val value = sizeText.toDoubleOrNull()
-            if (img == null) {
-                toast(ctx, "اختر صورة أولاً")
-            } else if (value == null || value <= 0.0) {
-                toast(ctx, "أدخل حجماً صحيحاً")
-            } else {
-                val target = (value * (if (unit == 0) 1024.0 else 1024.0 * 1024.0)).toLong()
-                if (target < 5 * 1024L) {
-                    toast(ctx, "الحجم صغير جداً (الحد الأدنى 5 KB)")
-                } else if (target > 2000L * 1024L * 1024L) {
-                    toast(ctx, "الحجم كبير جداً (الحد الأقصى 2000 MB)")
-                } else {
-                    val prefs = settings.exportPrefs()
-                    scope.launch {
-                        busy = true
-                        val result = withContext(Dispatchers.Default) {
-                            runCatching { ImageUtils.exportToSize(ctx, img, target, prefs) }
-                                .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
+            // المقياس الدائري: اسحب المقبض أو اكتب الرقم
+            Box(Modifier.fillMaxWidth().rise(c)) {
+                SizeDialCard(
+                    ui = ui,
+                    sizeText = sizeText,
+                    unit = unit,
+                    refBytes = refBytes,
+                    currentBytes = current?.sizeBytes,
+                    onTextChange = { v ->
+                        val f = v.filter { it.isDigit() || it == '.' }.take(8)
+                        val num = f.toDoubleOrNull()
+                        // رقم أكبر من الحد: يتحول تلقائياً لـ 10 ميجابايت ويطلع التنبيه
+                        if (num != null && num * (if (unit == 0) 1024.0 else 1024.0 * 1024.0) > MAX_TARGET_BYTES + 0.5) {
+                            unit = 1
+                            sizeText = "10"
+                            limitTick++
+                        } else {
+                            sizeText = f
                         }
-                        busy = false
-                        toast(ctx, result.message)
+                    },
+                    onUnitChange = { u ->
+                        // التحويل لـ MB: لو الرقم أكبر من الحد (10 MB) يصير 10 ميجابايت تلقائياً ويطلع التنبيه
+                        val num = sizeText.toDoubleOrNull()
+                        if (num != null && num * (if (u == 0) 1024.0 else 1024.0 * 1024.0) > MAX_TARGET_BYTES + 0.5) {
+                            unit = 1
+                            sizeText = "10"
+                            limitTick++
+                        } else {
+                            unit = u
+                        }
+                    },
+                    onBytesChange = { setBytes(it) },
+                    limitHint = limitHint
+                )
+            }
+
+            IosFooter(
+                ui,
+                "اسحب المقبض على القرص أو اكتب الرقم مباشرة. يطلع الملف بالحجم المطلوب بالضبط (بالبايت)، وإذا الحجم أكبر من الصورة يُضاف حشو غير مرئي ولا يتأثر شكل الصورة. وإذا أصغر منها تُضغط بأعلى جودة ممكنة، وصيغة PNG لا تدعم ضبط الجودة فتُصغَّر الأبعاد تلقائياً. الحجم محسوب بنظام 1 KB = 1024 بايت.",
+                Modifier.rise(c)
+            )
+
+            GlassButton(
+                text = if (busy) "جارٍ المعالجة..." else "ضغط وتصدير",
+                ui = ui,
+                enabled = !busy && current != null,
+                modifier = Modifier.fillMaxWidth().rise(c)
+            ) {
+                val img = image
+                val value = sizeText.toDoubleOrNull()
+                if (img == null) {
+                    toast(ctx, "اختر صورة أولاً")
+                } else if (value == null || value <= 0.0) {
+                    toast(ctx, "أدخل حجماً صحيحاً")
+                } else {
+                    val target = (value * (if (unit == 0) 1024.0 else 1024.0 * 1024.0)).toLong()
+                    if (target < 5 * 1024L) {
+                        toast(ctx, "الحجم صغير جداً (الحد الأدنى 5 KB)")
+                    } else if (target > 10L * 1024L * 1024L) {
+                        toast(ctx, "أقصى شيء 10 ميجابايت")
+                    } else {
+                        val prefs = settings.exportPrefs()
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.Default) {
+                                runCatching { ImageUtils.exportToSize(ctx, img, target, prefs) }
+                                    .getOrElse { SaveResult(false, "فشل التصدير: ${it.message}") }
+                            }
+                            busy = false
+                            toast(ctx, result.message)
+                        }
                     }
                 }
             }
@@ -1333,7 +1368,7 @@ private fun GlassSliderRow(
 
 /** معاينة أيقونة التطبيق: الصورة المنزّلة من GitHub إذا جهزت، وإلا النسخة الصغيرة المدمجة. */
 @Composable
-private fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
+internal fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
     val remote by produceState<ImageBitmap?>(null, IconArt.ready, i) {
         value = if (IconArt.ready) {
             withContext(Dispatchers.IO) { IconArt.load(ctx, i) }?.asImageBitmap()
@@ -1349,7 +1384,7 @@ private fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
 
 /** محتوى قائمة "أيقونة التطبيق": الأيقونات الخمس بصف واحد. الاختيار يغيّر الأيقونة ويسكّر القائمة. */
 @Composable
-private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsStore, onPicked: () -> Unit) {
+private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, selectedIndex: Int, onSelect: (Int) -> Unit, onPicked: () -> Unit) {
     Row(
         Modifier
             .fillMaxSize()
@@ -1358,7 +1393,7 @@ private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsSt
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconBackgrounds.indices.forEach { i ->
-            val selected = settings.iconIndex == i
+            val selected = selectedIndex == i
             Box(
                 Modifier
                     .size(50.dp)
@@ -1369,8 +1404,8 @@ private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsSt
                         RoundedCornerShape(15.dp)
                     )
                     .clickable {
-                        settings.updateIcon(i)
-                        toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
+                        // الاختيار مؤقت: الأيقونة ما تتغير فعلياً إلا لما تضغط "تم"
+                        onSelect(i)
                         onPicked()
                     }
             ) {
@@ -1387,27 +1422,8 @@ private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, settings: SettingsSt
 fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val ctx = LocalContext.current
     val fileBrowser = LocalFileBrowser.current
-    val themeReveal = LocalThemeReveal.current
+    val studio = LocalThemeStudio.current
     val contact = LocalContact.current
-    // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
-    // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
-    var pendingDark by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(settings.darkMode) { pendingDark = null }
-    // ننتظر لين تخلص حركة الزر، وبعدها نشغّل انيميشن تبديل الثيم
-    LaunchedEffect(pendingDark) {
-        val v = pendingDark ?: return@LaunchedEffect
-        delay(380)
-        val window = ctx.findActivity()?.window ?: return@LaunchedEffect
-        if (v == settings.darkMode) {
-            pendingDark = null
-        } else {
-            themeReveal?.start(window, v) {
-                settings.updateDarkMode(v)
-                pendingDark = null
-            }
-        }
-    }
-
     // مستعرض النظام: يبقى كخيار احتياطي لو المستخدم ما يبي يعطي إذن الوصول لكل الملفات
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -1434,20 +1450,51 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
-    ScreenColumn(revealBase) { c ->
-        Title(ui, "الإعدادات", "خصّص التطبيق كما تريد", Modifier.rise(c))
-
-        Section(c, ui) {
-            IosMenuRow(
-                ui = ui,
-                title = "صيغة الصورة",
-                options = listOf("PNG", "JPG"),
-                selected = if (settings.format == "PNG") 0 else 1,
-                onSelect = { settings.updateFormat(if (it == 0) "PNG" else "JPG") },
-                icon = R.drawable.ic_row_photo,
-                iconBg = IosColors.Indigo
+    val scroll = rememberScrollState()
+    DisposableEffect(scroll) {
+        CameraDrop.scroll = scroll
+        onDispose {
+            if (CameraDrop.scroll === scroll) {
+                CameraDrop.scroll = null
+                CameraDrop.rest = Offset.Unspecified
+            }
+        }
+    }
+    ScreenColumn(revealBase, scroll, NoFling) { c ->
+        SettingsHeader(ui, ctx, settings, Modifier.rise(c))
+        ThemeHero(ui, settings, Modifier.rise(c)) { studio?.open(it) }
+        Column(
+            Modifier.fillMaxWidth().rise(c),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "صيغة حفظ الصورة بعد تعديلها",
+                color = ui.subText,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
-            IosDivider(ui)
+            FormatTiles(ui, settings)
+        }
+
+        val folderName = remember(settings.folderPath, settings.folderUri) {
+            when {
+                settings.folderPath.isNotBlank() -> File(settings.folderPath).name
+                settings.folderUri.isBlank() -> null
+                else -> runCatching {
+                    DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
+                }.getOrNull()
+            }
+        }
+        val folderLabel = remember(settings.folderPath, folderName) {
+            if (settings.folderPath.isNotBlank()) storageRelativeLabel(File(settings.folderPath)) else folderName
+        }
+        // بطاقة واحدة مقسّمة: اسم الملف، مكان الحفظ، التحقق من التحديثات، تواصل
+        Section(
+            c, ui,
+            footer = if (settings.useCustomFolder) {
+                if (folderLabel != null) "المجلد الحالي: $folderLabel" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
+            } else null
+        ) {
             IosMenuRow(
                 ui = ui,
                 title = "اسم الملف",
@@ -1477,26 +1524,8 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     }
                 )
             }
-        }
 
-        val folderName = remember(settings.folderPath, settings.folderUri) {
-            when {
-                settings.folderPath.isNotBlank() -> File(settings.folderPath).name
-                settings.folderUri.isBlank() -> null
-                else -> runCatching {
-                    DocumentFile.fromTreeUri(ctx, Uri.parse(settings.folderUri))?.name
-                }.getOrNull()
-            }
-        }
-        val folderLabel = remember(settings.folderPath, folderName) {
-            if (settings.folderPath.isNotBlank()) storageRelativeLabel(File(settings.folderPath)) else folderName
-        }
-        Section(
-            c, ui,
-            footer = if (settings.useCustomFolder) {
-                if (folderLabel != null) "المجلد الحالي: $folderLabel" else "لم يتم اختيار مجلد (سيتم الحفظ في التنزيلات)"
-            } else null
-        ) {
+            IosDivider(ui)
             IosMenuRow(
                 ui = ui,
                 title = "مكان الحفظ",
@@ -1535,9 +1564,260 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     }
                 }
             }
-        }
 
-        Section(c, ui, footer = "شغّلها للخلفية المنقطة، وطفّها للخلفية السوداء السادة.") {
+            // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
+            IosDivider(ui)
+            IosRow(
+                ui, "التحقق من وجود تحديثات",
+                icon = R.drawable.ic_row_app,
+                iconBg = IosColors.Green,
+                onClick = { /* TODO: فارغ مؤقتاً */ }
+            ) {
+                IosChevron(ui)
+            }
+
+            // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
+            IosDivider(ui)
+            IosRow(
+                ui, "تواصل",
+                icon = R.drawable.ic_tab_contact,
+                iconBg = IosColors.Telegram,
+                onClick = { contact?.open() }
+            ) {
+                IosChevron(ui)
+            }
+        }
+        // مساحة إضافية حتى يكفي السحب لإكمال الاندماج
+        Spacer(Modifier.height(60.dp))
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  تصميم الإعدادات + واجهة "ثيم التطبيق"                              */
+/* ------------------------------------------------------------------ */
+private fun onColor(c: Color): Color =
+    if (0.299f * c.red + 0.587f * c.green + 0.114f * c.blue > 0.65f) Color(0xFF101828) else Color.White
+
+@Composable
+private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        AppIconThumb(
+            ctx, settings.iconIndex,
+            Modifier
+                .size(84.dp)
+                .onGloballyPositioned {
+                    val top = it.positionInWindow()
+                    CameraDrop.rest = Offset(
+                        top.x + it.size.width / 2f,
+                        top.y + it.size.height / 2f + (CameraDrop.scroll?.value ?: 0)
+                    )
+                }
+                .graphicsLayer { alpha = if (CameraDrop.progress() > 0f) 0f else 1f }
+                .clip(RoundedCornerShape(24.dp))
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("الإعدادات", color = ui.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
+    }
+}
+
+/** زر "ثيم التطبيق": بطاقة كبيرة بلون التطبيق، والواجهة تنفتح من مكان اللمسة */
+@Composable
+private fun ThemeHero(ui: UiCtx, settings: SettingsStore, modifier: Modifier, onOpen: (Offset) -> Unit) {
+    var center by remember { mutableStateOf(Offset.Zero) }
+    val on = onColor(ui.accent)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { center = it.boundsInWindow().center }
+            .clip(RoundedCornerShape(32.dp))
+            .background(Brush.linearGradient(listOf(ui.accent, lerp(ui.accent, Color.Black, 0.55f))))
+            .drawWithContent {
+                val p = Offset(size.width * 0.08f, size.height * 0.2f)
+                for (k in 1..4) drawCircle(
+                    on.copy(alpha = 0.16f), k * 26.dp.toPx(), p,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())
+                )
+                drawContent()
+            }
+            .clickable { onOpen(center) }
+            .padding(22.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ثيم التطبيق", color = on, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("الألوان، الأيقونة، الخلفية والزجاج", color = on.copy(alpha = 0.85f), fontSize = 14.sp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                (if (settings.darkMode) "داكن" else "فاتح") + "، خلفية " +
+                    BgStyleNames.getOrElse(settings.bgStyle) { "سادة" },
+                color = on,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(on.copy(alpha = 0.18f))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormatTiles(ui: UiCtx, settings: SettingsStore) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf("PNG" to "جودة كاملة", "JPG" to "حجم أصغر").forEach { (key, hint) ->
+            val sel = (settings.format == "PNG") == (key == "PNG")
+            val bg by animateColorAsState(if (sel) ui.accent else ui.fieldBg, label = "tile")
+            val fg = if (sel) onColor(ui.accent) else ui.text
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(bg)
+                    .clickable { settings.updateFormat(key) }
+                    .padding(18.dp)
+            ) {
+                Text(key, color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(hint, color = fg.copy(alpha = 0.75f), fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/** حركة فتح واجهة الثيم: بداية ناعمة وتباطؤ بالنهاية (مو متسارعة من أول لحظة عشان الحركة تبين) */
+private val ThemeOpenEasing = CubicBezierEasing(0.33f, 0f, 0.15f, 1f)
+private val ThemeCloseEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+/** الواجهة تنفتح بدائرة تكبر من الزر، وبعدها البطاقات تطلع وحدة وحدة */
+@Composable
+fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsStore) {
+    LaunchedEffect(state.visible) {
+        if (state.visible) {
+            // أول تركيب للواجهة ثقيل (سلايدرات وقوائم وزجاج). لو بدأنا الانيميشن معه، الإطار الثقيل ياكل
+            // أغلب الحركة وتبين كأنها انفتحت فجأة. فننتظر كم إطار لين تستقر، وبعدين نشغّل الدائرة.
+            repeat(3) { withFrameNanos { } }
+            state.progress.animateTo(1f, tween(800, easing = ThemeOpenEasing))
+        } else {
+            state.progress.animateTo(0f, tween(520, easing = ThemeCloseEasing))
+            state.mounted = false
+        }
+    }
+    if (!state.mounted) return
+    val ctx = LocalContext.current
+    val themeReveal = LocalThemeReveal.current
+    // الأيقونة المختارة لكن لسا ما انطبقت: تنطبق فقط لما يضغط المستخدم "تم"
+    var pendingIcon by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(state.visible) { if (state.visible) pendingIcon = null }
+    androidx.activity.compose.BackHandler(state.visible) { state.close() }
+    // قيمة الزر المتوقعة أثناء التقاط صورة الشاشة (PixelCopy غير متزامن ياخذ عدة إطارات).
+    // بدونها الزر يشوف settings.darkMode القديمة فيرجع لمكانه ثم يقفز لما يتبدّل الثيم.
+    var pendingDark by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(settings.darkMode) { pendingDark = null }
+    // ننتظر لين تخلص حركة الزر، وبعدها نشغّل انيميشن تبديل الثيم
+    LaunchedEffect(pendingDark) {
+        val v = pendingDark ?: return@LaunchedEffect
+        delay(380)
+        val window = ctx.findActivity()?.window ?: return@LaunchedEffect
+        if (v == settings.darkMode) {
+            pendingDark = null
+        } else {
+            themeReveal?.start(window, v) {
+                settings.updateDarkMode(v)
+                pendingDark = null
+            }
+        }
+    }
+
+    // أي تعديل بالواجهة عن حالتها وقت الفتح → الزر يتحول من (×) إلى (تم)
+    fun snapshot(): List<Any?> = listOf(
+        pendingDark ?: settings.darkMode, settings.bgStyle, settings.barShrinkEnabled,
+        settings.accentIndex, settings.customAccent, settings.accentHue, settings.accentSat, settings.accentVal,
+        settings.refraction, settings.blurLevel, settings.transparency, settings.iridescence,
+        pendingIcon ?: settings.iconIndex
+    )
+    var baseline by remember { mutableStateOf(snapshot()) }
+    LaunchedEffect(state.visible) { if (state.visible) baseline = snapshot() }
+    val dirty by remember { derivedStateOf { snapshot() != baseline } }
+
+    // نسخة مستقلة من الخلفية المنقطة لواجهة الثيم (الـ Drawable يقبل callback واحد فقط، فما نشاركه مع الخلفية الرئيسية)
+    val studioBg = rememberLiveBackground(
+        ui.dark, ui.accent,
+        grid = settings.bgStyle == 2,
+        paused = { settings.bgStyle == 0 || !state.visible || themeReveal?.overlayVisible == true }
+    )
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootOrigin = it.positionInWindow() }
+            .graphicsLayer {
+                // الواجهة تكبر شوي مع الدائرة (من نقطة اللمسة) عشان تبين الحركة
+                val p = state.progress.value
+                val o = state.origin - rootOrigin
+                val sc = 0.94f + 0.06f * p
+                scaleX = sc
+                scaleY = sc
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                    (o.x / size.width).coerceIn(0f, 1f), (o.y / size.height).coerceIn(0f, 1f)
+                )
+            }
+            .drawWithContent {
+                val p = state.progress.value
+                if (p >= 1f) {
+                    drawContent()
+                } else {
+                    val o = state.origin - rootOrigin
+                    // نصف القطر يوصل أبعد زاوية بالضبط عند p = 1، فالدائرة تكبر بشكل ظاهر طول المدة
+                    val far = maxOf(
+                        kotlin.math.hypot(o.x, o.y),
+                        kotlin.math.hypot(size.width - o.x, o.y),
+                        kotlin.math.hypot(o.x, size.height - o.y),
+                        kotlin.math.hypot(size.width - o.x, size.height - o.y)
+                    )
+                    val r = far * p
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        addOval(androidx.compose.ui.geometry.Rect(o, r))
+                    }
+                    clipPath(path) { this@drawWithContent.drawContent() }
+                }
+            }
+            .background(if (ui.dark) Color.Black else Color(0xFFF4F4F7))
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .liveBackgroundTouch(studioBg)
+    ) {
+        // الخلفية المنقطة/الشبكية (نفس خلفية التطبيق) تحت واجهة الثيم، وبعدها لمسة لون التطبيق من فوق
+        if (settings.bgStyle != 0) {
+            LiveBackgroundLayer(studioBg, Modifier.fillMaxSize())
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(ui.accent.copy(alpha = 0.35f), Color.Transparent), endY = 900f))
+        )
+        // البطاقات تبدأ تطلع بعد ما الدائرة تبدأ تنفتح (مو قبلها)
+        ScreenColumn(240) { c ->
+            Row(Modifier.fillMaxWidth().rise(c), verticalAlignment = Alignment.CenterVertically) {
+                Text("ثيم التطبيق", color = ui.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                // (×) وإذا صار أي تعديل يتحول بالانيميشن إلى (تم)
+                DoneCloseButton(
+                    done = dirty,
+                    closeColor = if (ui.dark) Color(0xFF2C2C2E) else Color(0xFFE3E3E8),
+                    doneColor = ui.accent,
+                    onDoneColor = onColor(ui.accent),
+                    onCloseColor = ui.text
+                ) {
+                    // "تم": هنا بس تنطبق أيقونة التطبيق الجديدة (لو تغيّرت)
+                    pendingIcon?.let { i ->
+                        if (i != settings.iconIndex) {
+                            settings.updateIcon(i)
+                            toast(ctx, "تم تغيير الأيقونة (قد يتطلب الأمر لحظات لتظهر في الشاشة الرئيسية)")
+                        }
+                    }
+                    pendingIcon = null
+                    state.close()
+                }
+            }
+        Section(c, ui, footer = "اختر خلفية سادة أو منقطة أو شبكية (مربعات صغيرة)، والنقاط والخطوط تشتعل بلون التطبيق تحت لمستك.") {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 GlasmioControls(ui) {
                     GlasmioSwitch(
@@ -1554,15 +1834,36 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
             IosDivider(ui)
-            IosRow(ui, "خلفية منقطة", icon = R.drawable.ic_row_photo, iconBg = IosColors.Indigo) {
+            IosMenuRow(
+                ui = ui,
+                title = "الخلفية",
+                options = BgStyleNames,
+                selected = settings.bgStyle,
+                onSelect = { settings.updateBgStyle(it) },
+                icon = R.drawable.ic_row_photo,
+                iconBg = IosColors.Indigo
+            )
+            IosDivider(ui)
+            // رسم توضيحي للخلفيات الثلاث (الضغط عليه يختار الخلفية)
+            BackgroundStylePreviews(ui, selected = settings.bgStyle, onSelect = { settings.updateBgStyle(it) })
+        }
+
+        // حركة الشريط السفلي + عرض توضيحي يبين الحركة
+        Section(
+            c, ui,
+            footer = "يصغّر الشريط السفلي شوي لما تنزل بالصفحة، ويرجع لحجمه الطبيعي لما تطلع. طفّها إذا ما تحبها."
+        ) {
+            IosRow(ui, "تصغير الشريط السفلي", icon = R.drawable.ic_row_app, iconBg = IosColors.Green) {
                 GlasmioControls(ui) {
                     GlasmioSwitch(
-                        checked = settings.dotsBackground,
-                        onCheckedChange = { settings.updateDotsBackground(it) },
+                        checked = settings.barShrinkEnabled,
+                        onCheckedChange = { settings.updateBarShrink(it) },
                         backdrop = rememberCanvasBackdrop(ui.cardBg)
                     )
                 }
             }
+            IosDivider(ui)
+            BarShrinkDemo(ui, Modifier.padding(16.dp))
         }
 
         Section(c, ui, footer = "تتحكم بالأزرار والبطاقات الزجاجية، وتشوف التغيير مباشرة وأنت تسحب.") {
@@ -1608,14 +1909,21 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 iconBg = IosColors.Pink,
                 anchor = {
                     AppIconThumb(
-                        ctx, settings.iconIndex,
+                        ctx, pendingIcon ?: settings.iconIndex,
                         Modifier
                             .size(28.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                     )
                 },
-                panel = { close -> AppIconGridMenuContent(ui, ctx, settings, onPicked = close) }
+                panel = { close ->
+                    AppIconGridMenuContent(
+                        ui, ctx,
+                        selectedIndex = pendingIcon ?: settings.iconIndex,
+                        onSelect = { pendingIcon = it },
+                        onPicked = close
+                    )
+                }
             )
         }
 
@@ -1648,16 +1956,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             )
         }
 
-        // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
-        Section(c, ui) {
-            IosRow(
-                ui, "تواصل",
-                icon = R.drawable.ic_tab_contact,
-                iconBg = IosColors.Telegram,
-                onClick = { contact?.open() }
-            ) {
-                IosChevron(ui)
-            }
         }
     }
 }

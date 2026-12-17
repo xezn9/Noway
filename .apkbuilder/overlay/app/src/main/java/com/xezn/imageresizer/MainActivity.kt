@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -86,6 +92,7 @@ fun App(settings: SettingsStore) {
     val fileBrowser = remember { FileBrowserState() }
     val contact = remember { ContactState() }
     val themeReveal = remember { ThemeRevealState() }
+    val themeStudio = remember { ThemeStudioState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
@@ -95,7 +102,11 @@ fun App(settings: SettingsStore) {
     val glasmioBg = rememberGlasmioLayerBackdrop()
 
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
-    val liveBg = rememberLiveBackground(dark, accent, paused = { themeReveal.overlayVisible || !settings.dotsBackground })
+    val liveBg = rememberLiveBackground(
+        dark, accent,
+        grid = settings.bgStyle == 2,
+        paused = { themeReveal.overlayVisible || settings.bgStyle == 0 || themeStudio.progress.value >= 1f }
+    )
 
     val colorScheme = if (dark) {
         darkColorScheme(primary = accent)
@@ -110,6 +121,7 @@ fun App(settings: SettingsStore) {
             LocalFileBrowser provides fileBrowser,
             LocalContact provides contact,
             LocalThemeReveal provides themeReveal,
+            LocalThemeStudio provides themeStudio,
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
@@ -129,6 +141,25 @@ fun App(settings: SettingsStore) {
             var hostOrigin by remember { mutableStateOf(Offset.Zero) }
             val compactProgress = remember { mutableStateOf(0f) }
 
+            // حركة الشريط السفلي: يصغر شوي لما تنزل بأي صفحة ويرجع لما تطلع (تنطفي من الإعدادات)
+            val barShrink = remember { BarShrinkState() }
+            val barDensity = LocalDensity.current
+            val barConnection = remember(settings) {
+                BarShrinkConnection(
+                    state = barShrink,
+                    enabled = { settings.barShrinkEnabled },
+                    downPx = with(barDensity) { 28.dp.toPx() },
+                    upPx = with(barDensity) { 14.dp.toPx() }
+                )
+            }
+            val barScale = animateFloatAsState(
+                targetValue = if (barShrink.compact && settings.barShrinkEnabled) BarShrink.Scale else 1f,
+                animationSpec = BarShrink.spec(),
+                label = "barShrinkScale"
+            )
+            // تبديل التبويب = صفحة جديدة من فوق، فالشريط يرجع طبيعي
+            LaunchedEffect(tab) { barShrink.compact = false }
+
             // القوائم المنسدلة (LiquidMenuMorph) تنرسم فوق كل شي، حتى الشريط السفلي
             LiquidMenuHost(
                 dark = dark,
@@ -146,11 +177,12 @@ fun App(settings: SettingsStore) {
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .nestedScroll(barConnection)
                         .layerBackdrop(backdropAll)
                         .glassBackdropSource(glasmioBackdrop)
                         .trackBackdropPosition(glasmioBackdrop)
                 ) {
-                    if (settings.dotsBackground) {
+                    if (settings.bgStyle != 0) {
                         LiveBackgroundLayer(
                             liveBg,
                             Modifier
@@ -186,10 +218,18 @@ fun App(settings: SettingsStore) {
                             else -> SettingsScreen(uiForContent, settings, revealBase)
                         }
                     }
+
+                    // واجهة "ثيم التطبيق" فوق الصفحات
+                    ThemeStudioOverlay(themeStudio, uiForContent, settings)
                 }
 
                 // تغبيش تدريجي بأعلى الشاشة (المحتوى يمر تحت شريط الحالة)
                 TopProgressiveBlur(backdropAll, Modifier.align(Alignment.TopCenter))
+
+                // قطرة الكاميرا بالإعدادات (فوق التغبيش)
+                if (tab == 3 && themeStudio.progress.value == 0f) {
+                    CameraDropOverlay(accent, settings.iconIndex)
+                }
 
                 val barDark = dark
                 // الشريط السفلي من مكتبة Glasmio (الثيم هنا يخص الشريط فقط، وباقي التطبيق ما يتأثر)
@@ -212,6 +252,14 @@ fun App(settings: SettingsStore) {
                                     .align(Alignment.BottomCenter)
                                     .navigationBarsPadding()
                                     .padding(horizontal = 20.dp, vertical = 16.dp)
+                                    .graphicsLayer {
+                                        val sc = barScale.value
+                                        scaleX = sc
+                                        scaleY = sc
+                                        // الشريط ينزل ويختفي لما تنفتح واجهة الثيم
+                                        translationY = themeStudio.progress.value * size.height * 2f
+                                        transformOrigin = TransformOrigin(0.5f, 1f)
+                                    }
                             )
                         }
                     }
