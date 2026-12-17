@@ -1817,7 +1817,7 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                     state.close()
                 }
             }
-        Section(c, ui, footer = "اضغط على الخلفية اللي تعجبك. النقاط والخطوط والتوهج تتفاعل مع لمستك وبلون التطبيق.") {
+        Section(c, ui, footer = "اضغط على الخلفية اللي تعجبك. النقاط والخطوط تتفاعل مع لمستك وتشتعل بلون التطبيق.") {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 GlasmioControls(ui) {
                     GlasmioSwitch(

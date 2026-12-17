@@ -58,7 +58,7 @@ class SettingsStore(context: Context) {
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
     /**
-     * نمط الخلفية: 0 = سادة، 1 = منقطة (الافتراضي)، 2 = شبكية (مربعات صغيرة)، 3 = متوهجة (شفق بألوان متحركة).
+     * نمط الخلفية: 0 = سادة، 1 = منقطة (الافتراضي)، 2 = شبكية (مربعات صغيرة)، 3 = مائلة (خطوط مائلة رفيعة).
      * للمستخدمين القدام: لو ما فيه "bg_style" نحوّل قيمة "bg_dots" القديمة (true = منقطة، false = سادة).
      */
     var bgStyle by mutableIntStateOf(
