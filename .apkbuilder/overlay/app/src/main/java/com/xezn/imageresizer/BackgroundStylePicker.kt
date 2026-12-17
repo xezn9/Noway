@@ -26,16 +26,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xezn.imageresizer.liquid.auroraPalette
 
-/** أسماء أنماط الخلفية بنفس ترتيب SettingsStore.bgStyle: 0 سادة، 1 منقطة، 2 شبكية */
-val BgStyleNames = listOf("سادة", "منقطة", "شبكية")
+/** أسماء أنماط الخلفية بنفس ترتيب SettingsStore.bgStyle: 0 سادة، 1 منقطة، 2 شبكية، 3 متوهجة */
+val BgStyleNames = listOf("سادة", "منقطة", "شبكية", "متوهجة")
 
 /**
- * رسم توضيحي للخلفيات الثلاث (سادة، منقطة، شبكية) جنب بعض، وتحت كل واحدة اسمها.
+ * رسم توضيحي للخلفيات الأربع (سادة، منقطة، شبكية، متوهجة) بشبكة 2×2، وتحت كل واحدة اسمها.
  * المختارة عليها إطار بلون التطبيق، والضغط على أي واحدة يختارها.
  */
 @Composable
@@ -45,26 +47,30 @@ fun BackgroundStylePreviews(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        BgStyleNames.forEachIndexed { i, name ->
-            val sel = selected == i
-            Column(
-                Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BgSwatch(ui, style = i, selected = sel, onClick = { onSelect(i) })
-                Text(
-                    name,
-                    color = if (sel) ui.text else ui.subText,
-                    fontSize = 13.sp,
-                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
-                )
+        BgStyleNames.indices.chunked(2).forEach { rowItems ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                rowItems.forEach { i ->
+                    val sel = selected == i
+                    Column(
+                        Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BgSwatch(ui, style = i, selected = sel, onClick = { onSelect(i) })
+                        Text(
+                            BgStyleNames[i],
+                            color = if (sel) ui.text else ui.subText,
+                            fontSize = 13.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
             }
         }
     }
@@ -79,12 +85,36 @@ private fun BgSwatch(ui: UiCtx, style: Int, selected: Boolean, onClick: () -> Un
     Box(
         Modifier
             .fillMaxWidth()
-            .height(92.dp)
+            .height(96.dp)
             .clip(shape)
             .background(base)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     ) {
-        if (style != 0) {
+        if (style == 3) {
+            // متوهجة: ثلاث كتل ضوء ناعمة بدرجات لون التطبيق (نفس ألوان الخلفية الحقيقية)
+            val pal = remember(ui.accent) { auroraPalette(ui.accent.toArgb()) }
+            val k = if (ui.dark) 1f else 0.8f
+            Canvas(Modifier.fillMaxSize()) {
+                fun orb(cx: Float, cy: Float, r: Float, argb: Int, a: Float) {
+                    val c = Color(argb)
+                    val center = Offset(size.width * cx, size.height * cy)
+                    val radius = size.width * r
+                    drawCircle(
+                        Brush.radialGradient(
+                            0f to c.copy(alpha = a * k),
+                            0.5f to c.copy(alpha = a * k * 0.4f),
+                            1f to c.copy(alpha = 0f),
+                            center = center,
+                            radius = radius
+                        ),
+                        radius, center
+                    )
+                }
+                orb(0.22f, 0.12f, 0.80f, pal[0], 0.75f)
+                orb(0.85f, 0.55f, 0.65f, pal[1], 0.60f)
+                orb(0.25f, 1.00f, 0.70f, pal[2], 0.55f)
+            }
+        } else if (style != 0) {
             Canvas(Modifier.fillMaxSize()) {
                 val cell = 13.dp.toPx()
                 // النمط الخافت (مثل الخلفية الحقيقية)

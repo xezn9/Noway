@@ -61,10 +61,16 @@ class LiveBackground private constructor(
     private val reactive: Boolean,
     litColor: Int,
     dotColor: Int,
-    grid: Boolean = false
+    /** 0 = نقاط، 1 = شبكة (مربعات)، 2 = توهج (كتل ضوء ناعمة متحركة بألوان متدرجة من لون التطبيق) */
+    private val pattern: Int = 0
 ) : Drawable() {
 
     private val dots = Paint()
+
+    /** ألوان الخلفية المتوهجة (3 درجات من لون التطبيق) + هل القاعدة داكنة */
+    private val aurora: IntArray = if (pattern == PATTERN_AURORA) auroraPalette(litColor) else IntArray(0)
+    private val darkBase = (dotColor and 0xFFFFFF) == 0xFFFFFF
+    private val orbPaint = Paint()
 
     /**
      * Solo en las de portada: bajo el dedo, los puntos se encienden del color de acento en un
@@ -87,7 +93,9 @@ class LiveBackground private constructor(
     private val wave = Paint()
 
     init {
-        if (grid) {
+        if (pattern == PATTERN_AURORA) {
+            // لا نقاط ولا خطوط: الرسم كله بـ drawAurora()
+        } else if (pattern == PATTERN_GRID) {
             // خلفية شبكية (ورق مربعات): بلاطة فيها خطين رفيعين (علوي ويساري) والتكرار يكمّل المربعات الصغيرة.
             // الخطوط تشتعل بلون التطبيق تحت الإصبع وبالأضواء المتحركة، مثل النقاط بالضبط.
             val cell = max(8, (20 * dp).roundToInt())
@@ -242,9 +250,62 @@ class LiveBackground private constructor(
         light(canvas, x2, y2, 150f * dp, a2 * inn)
     }
 
+    /** كتلة ضوء ناعمة: دائرة بتدرج شعاعي من لون كثيف بالمركز إلى شفاف بالأطراف (نفس RGB عشان ما تطلع حواف رمادية). */
+    private fun orb(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, a: Float) {
+        val alpha = (255 * a.coerceIn(0f, 1f)).roundToInt()
+        if (alpha <= 0) return
+        val rgb = color and 0xFFFFFF
+        orbPaint.shader = RadialGradient(
+            x, y, r,
+            intArrayOf((alpha shl 24) or rgb, (((alpha * 0.4f).roundToInt()) shl 24) or rgb, rgb),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y, r, orbPaint)
+    }
+
+    /**
+     * الخلفية المتوهجة: ثلاث كتل ضوء كبيرة بدرجات لون التطبيق (الأساسي + مائل لجهة + مائل للجهة الثانية)
+     * تتحرك ببطء على مسارات ما تتكرر بسرعة (29 و37 و41 ثانية)، وتتنفس بالشفافية. تحت الإصبع تطلع كتلة
+     * أصغر وأسطع بلون التطبيق تتبع اللمس وتنطفئ بعد الرفع.
+     */
+    private fun drawAurora(canvas: Canvas, b: Rect) {
+        if (b.isEmpty) return
+        val w = b.width().toFloat()
+        val h = b.height().toFloat()
+        val t = clock
+        val tau = 2.0 * Math.PI
+        val inn = if (ValueAnimator.areAnimatorsEnabled()) min(1f, 0.25f + t / 1.5f) else 1f
+        val k = (if (darkBase) 1f else 0.8f) * inn
+        val big = max(w, h * 0.55f)
+        orb(
+            canvas,
+            w * (0.30f + 0.28f * sin(tau * t / 29.0).toFloat()),
+            h * (0.17f + 0.09f * sin(tau * t / 23.0 + 1.0).toFloat()),
+            big * 0.95f, aurora[0], 0.46f * k * (1f + 0.12f * sin(tau * t / 8.0).toFloat())
+        )
+        orb(
+            canvas,
+            w * (0.78f + 0.20f * cos(tau * t / 37.0).toFloat()),
+            h * (0.48f + 0.14f * sin(tau * t / 31.0).toFloat()),
+            big * 0.80f, aurora[1], 0.36f * k * (1f + 0.12f * sin(tau * t / 10.0 + 2.0).toFloat())
+        )
+        orb(
+            canvas,
+            w * (0.32f + 0.30f * sin(tau * t / 41.0 + 2.0).toFloat()),
+            h * (0.82f + 0.09f * cos(tau * t / 27.0).toFloat()),
+            big * 0.85f, aurora[2], 0.32f * k * (1f + 0.12f * sin(tau * t / 9.0 + 4.0).toFloat())
+        )
+        if (glow > 0.01f) orb(canvas, gx, gy, 170f * dp, aurora[0], 0.55f * glow * (if (darkBase) 1f else 0.8f))
+    }
+
     override fun draw(canvas: Canvas) {
         val b = bounds
         canvas.drawColor(base)
+        if (pattern == PATTERN_AURORA) {
+            drawAurora(canvas, b)
+            return
+        }
         canvas.drawRect(b, dots)
         if (ambient) drawAmbient(canvas, b)
         val shader = litDots
@@ -294,12 +355,26 @@ class LiveBackground private constructor(
             LiveBackground(base, dp, 0x2A, true, litColor, dotColor)
 
         /** Igual que [dots], pero con las luces que se mueven solas (páginas principales). */
-        fun ambient(base: Int, dp: Float, hero: Boolean, litColor: Int, dotColor: Int, grid: Boolean = false): LiveBackground {
-            val b = LiveBackground(base, dp, if (hero) 0x2A else 0x1A, true, litColor, dotColor, grid)
+        const val PATTERN_DOTS = 0
+        const val PATTERN_GRID = 1
+        const val PATTERN_AURORA = 2
+
+        fun ambient(base: Int, dp: Float, hero: Boolean, litColor: Int, dotColor: Int, pattern: Int = PATTERN_DOTS): LiveBackground {
+            val b = LiveBackground(base, dp, if (hero) 0x2A else 0x1A, true, litColor, dotColor, pattern)
             b.ambient = true
             return b
         }
     }
+}
+
+/** ثلاث درجات لون للخلفية المتوهجة من لون التطبيق: الأصلي، مائل +38°، مائل -42° (بإشباع وسطوع كافيين). */
+fun auroraPalette(accent: Int): IntArray {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(accent, hsv)
+    val s = hsv[1].coerceIn(0.55f, 1f)
+    val v = hsv[2].coerceIn(0.85f, 1f)
+    fun hue(d: Float) = android.graphics.Color.HSVToColor(floatArrayOf((hsv[0] + d + 360f) % 360f, s, v))
+    return intArrayOf(hue(0f), hue(38f), hue(-42f))
 }
 
 // =====================================================================
@@ -311,19 +386,24 @@ class LiveBackground private constructor(
 fun rememberLiveBackground(
     dark: Boolean,
     accent: Color,
-    grid: Boolean = false,                 // true = خلفية شبكية (مربعات) بدل النقاط
+    style: Int = 1,                        // نمط الخلفية: 0/1 نقاط (0 = سادة وما تنرسم)، 2 شبكية، 3 متوهجة
     paused: () -> Boolean = { false }
 ): LiveBackground {
     val density = LocalDensity.current.density
     val litColor = accent.toArgb()
-    val bg = remember(dark, litColor, density, grid) {
+    val pattern = when (style) {
+        2 -> LiveBackground.PATTERN_GRID
+        3 -> LiveBackground.PATTERN_AURORA
+        else -> LiveBackground.PATTERN_DOTS
+    }
+    val bg = remember(dark, litColor, density, pattern) {
         LiveBackground.ambient(
             base = if (dark) 0xFF000000.toInt() else 0xFFF4F4F7.toInt(),
             dp = density,
             hero = false,                    // true = نقاط أوضح (0x2A بدل 0x1A)
             litColor = litColor,
             dotColor = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(),
-            grid = grid
+            pattern = pattern
         )
     }
     // الحركة تتوقف طول انيميشن تبديل الثيم (الشاشة مغطاة بصورة، والحركة تحتها تاكل من ميزانية الإطار).

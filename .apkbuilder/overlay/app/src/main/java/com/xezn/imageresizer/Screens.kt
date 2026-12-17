@@ -1741,7 +1741,7 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
     // نسخة مستقلة من الخلفية المنقطة لواجهة الثيم (الـ Drawable يقبل callback واحد فقط، فما نشاركه مع الخلفية الرئيسية)
     val studioBg = rememberLiveBackground(
         ui.dark, ui.accent,
-        grid = settings.bgStyle == 2,
+        style = settings.bgStyle,
         paused = { settings.bgStyle == 0 || !state.visible || themeReveal?.overlayVisible == true }
     )
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -1817,7 +1817,7 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                     state.close()
                 }
             }
-        Section(c, ui, footer = "اختر خلفية سادة أو منقطة أو شبكية (مربعات صغيرة)، والنقاط والخطوط تشتعل بلون التطبيق تحت لمستك.") {
+        Section(c, ui, footer = "اضغط على الخلفية اللي تعجبك. النقاط والخطوط والتوهج تتفاعل مع لمستك وبلون التطبيق.") {
             IosRow(ui, "الوضع الداكن", icon = R.drawable.ic_row_moon, iconBg = IosColors.Cyan) {
                 GlasmioControls(ui) {
                     GlasmioSwitch(
@@ -1834,17 +1834,10 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                 }
             }
             IosDivider(ui)
-            IosMenuRow(
-                ui = ui,
-                title = "الخلفية",
-                options = BgStyleNames,
-                selected = settings.bgStyle,
-                onSelect = { settings.updateBgStyle(it) },
-                icon = R.drawable.ic_row_photo,
-                iconBg = IosColors.Indigo
-            )
+            // عنوان فقط (بدون قائمة منسدلة): الاختيار من الرسومات تحته
+            IosRow(ui, "الخلفية", icon = R.drawable.ic_row_photo, iconBg = IosColors.Indigo)
             IosDivider(ui)
-            // رسم توضيحي للخلفيات الثلاث (الضغط عليه يختار الخلفية)
+            // رسم توضيحي للخلفيات الأربع (الضغط عليه يختار الخلفية)
             BackgroundStylePreviews(ui, selected = settings.bgStyle, onSelect = { settings.updateBgStyle(it) })
         }
 

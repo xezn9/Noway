@@ -104,7 +104,7 @@ fun App(settings: SettingsStore) {
     // الخلفية السوداء المنقطة (محوّلة من LiveBackground.java حق HyperSpring)
     val liveBg = rememberLiveBackground(
         dark, accent,
-        grid = settings.bgStyle == 2,
+        style = settings.bgStyle,
         paused = { themeReveal.overlayVisible || settings.bgStyle == 0 || themeStudio.progress.value >= 1f }
     )
 

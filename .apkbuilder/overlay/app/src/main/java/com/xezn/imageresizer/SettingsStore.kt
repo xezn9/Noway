@@ -58,11 +58,11 @@ class SettingsStore(context: Context) {
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
     /**
-     * نمط الخلفية: 0 = سادة، 1 = منقطة (الافتراضي)، 2 = شبكية (مربعات صغيرة).
+     * نمط الخلفية: 0 = سادة، 1 = منقطة (الافتراضي)، 2 = شبكية (مربعات صغيرة)، 3 = متوهجة (شفق بألوان متحركة).
      * للمستخدمين القدام: لو ما فيه "bg_style" نحوّل قيمة "bg_dots" القديمة (true = منقطة، false = سادة).
      */
     var bgStyle by mutableIntStateOf(
-        if (prefs.contains("bg_style")) prefs.getInt("bg_style", 1).coerceIn(0, 2)
+        if (prefs.contains("bg_style")) prefs.getInt("bg_style", 1).coerceIn(0, 3)
         else if (prefs.getBoolean("bg_dots", true)) 1 else 0
     )
         private set
@@ -138,7 +138,7 @@ class SettingsStore(context: Context) {
     }
 
     fun updateBgStyle(value: Int) {
-        bgStyle = value.coerceIn(0, 2)
+        bgStyle = value.coerceIn(0, 3)
         prefs.edit().putInt("bg_style", bgStyle).apply()
     }
 
