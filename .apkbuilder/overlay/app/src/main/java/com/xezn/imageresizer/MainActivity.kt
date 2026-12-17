@@ -182,34 +182,38 @@ fun App(settings: SettingsStore) {
                         .glassBackdropSource(glasmioBackdrop)
                         .trackBackdropPosition(glasmioBackdrop)
                 ) {
-                    if (settings.bgStyle != 0) {
-                        LiveBackgroundLayer(
-                            liveBg,
-                            Modifier
-                                .fillMaxSize()
-                                .glassBackdropSource(glasmioBg)
-                                .trackBackdropPosition(glasmioBg)
-                                .layerBackdrop(backdropBg)
-                        )
-                    } else {
-                        // خلفية سادة بدون نقاط (سوداء بالوضع الداكن)
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .glassBackdropSource(glasmioBg)
-                                .trackBackdropPosition(glasmioBg)
-                                .background(if (dark) Color.Black else Color(0xFFF4F4F7))
-                                .layerBackdrop(backdropBg)
-                        )
-                    }
-
                     TabRevealHost(
                         selectedTab = tab,
                         tabCenter = { i -> tabCenters[i]?.let { it - hostOrigin } },
                         modifier = Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { hostOrigin = it.positionInWindow() },
-                        accent = accent
+                        accent = accent,
+                        // الخلفية تنرسم داخل المضيف (مرة وحدة تحت الصفحات)، وموجة الانتقال تثني نقاطها/خطوطها
+                        // معها. الخلفية السادة ما فيها شي يبين، فنتجاوز التأثير عليها.
+                        background = {
+                            if (settings.bgStyle != 0) {
+                                LiveBackgroundLayer(
+                                    liveBg,
+                                    Modifier
+                                        .fillMaxSize()
+                                        .glassBackdropSource(glasmioBg)
+                                        .trackBackdropPosition(glasmioBg)
+                                        .layerBackdrop(backdropBg)
+                                )
+                            } else {
+                                // خلفية سادة بدون نقاط (سوداء بالوضع الداكن)
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .glassBackdropSource(glasmioBg)
+                                        .trackBackdropPosition(glasmioBg)
+                                        .background(if (dark) Color.Black else Color(0xFFF4F4F7))
+                                        .layerBackdrop(backdropBg)
+                                )
+                            }
+                        },
+                        backgroundWave = settings.bgStyle != 0
                     ) { index, revealBase ->
                         when (index) {
                             0 -> ResizeScreen(uiForContent, settings, revealBase)

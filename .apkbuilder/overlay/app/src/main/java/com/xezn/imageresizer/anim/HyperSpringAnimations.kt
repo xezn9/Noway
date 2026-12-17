@@ -303,6 +303,38 @@ half4 main(float2 p) {
 }
 """
 
+/**
+ * Wave on the BACKGROUND (dots / grid / lines): one continuous lens at the wave front. Inside the
+ * circle the rim bends the pattern like thick glass (same as RIM_SHADER); outside, just ahead of
+ * the wave, the pattern is pushed outwards and calms down (same idea as PUSH_SHADER). The shift is
+ * equal on both sides of the front, so there is no seam.
+ */
+private const val BG_WAVE_SHADER = """
+uniform shader content;
+uniform float2 center;
+uniform float radius;
+uniform float width;
+uniform float reach;
+uniform float amount;
+half4 main(float2 p) {
+  float2 d = p - center;
+  float dist = max(length(d), 1.0);
+  float e = radius - dist;
+  float disp = 0.0;
+  if (e >= 0.0) {
+    if (e < width) {
+      float k = 1.0 - e / width;
+      disp = amount * k * k;
+    }
+  } else {
+    float x = (-e) / reach;
+    if (x < 5.0) disp = amount * exp(-0.9 * x);
+  }
+  if (disp <= 0.0) return content.eval(p);
+  return content.eval(p - (d / dist) * disp);
+}
+"""
+
 private class CircleAt(val c: Offset, val r: Float) : Shape {
     override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline =
         Outline.Generic(Path().apply { addOval(Rect(c, r)) })
@@ -333,6 +365,13 @@ fun TabRevealHost(
     tabCenter: (Int) -> Offset?,
     modifier: Modifier = Modifier,
     accent: Color = ACCENT,
+    /**
+     * The app background. It is drawn once, under the pages, and stays in place; but while the wave
+     * runs (and [backgroundWave] is true) the wave bends / pushes it too, so the pattern ripples with
+     * the UI instead of looking pasted on the screen.
+     */
+    background: (@Composable () -> Unit)? = null,
+    backgroundWave: Boolean = true,
     page: @Composable (index: Int, revealBase: Int) -> Unit
 ) {
     var current by remember { mutableIntStateOf(selectedTab) }
@@ -343,6 +382,7 @@ fun TabRevealHost(
     val progress = remember { Animatable(0f) }
     val rim = remember { shaderOrNull(RIM_SHADER) }
     val push = remember { shaderOrNull(PUSH_SHADER) }
+    val bgWave = remember { shaderOrNull(BG_WAVE_SHADER) }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == current) return@LaunchedEffect
@@ -363,6 +403,37 @@ fun TabRevealHost(
 
     Box(modifier.onSizeChanged { hostSize = it }) {
         val animating = old != null
+        if (background != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (!animating || !backgroundWave || Build.VERSION.SDK_INT < 33 || bgWave == null) {
+                            renderEffect = null
+                            return@graphicsLayer
+                        }
+                        val t = progress.value
+                        val cx = center.x
+                        val cy = center.y
+                        val w = hostSize.width.toFloat().coerceAtLeast(1f)
+                        val h = hostSize.height.toFloat().coerceAtLeast(1f)
+                        val maxR = hypot(max(cx, w - cx), max(cy, h - cy)) + 40.dp.toPx()
+                        val startR = 26.dp.toPx()
+                        val r = startR + (maxR - startR) * t
+                        // the front as it looks on screen (the new page is scaled 1.04 -> 1 around the center)
+                        val front = r * (1.04f - 0.04f * t)
+                        val force = 1f - t * t * t
+                        bgWave.setFloatUniform("center", cx, cy)
+                        bgWave.setFloatUniform("radius", front)
+                        bgWave.setFloatUniform("width", 34.dp.toPx())
+                        bgWave.setFloatUniform("reach", 40.dp.toPx())
+                        bgWave.setFloatUniform("amount", 24.dp.toPx() * force)
+                        renderEffect = android.graphics.RenderEffect
+                            .createRuntimeShaderEffect(bgWave, "content")
+                            .asComposeRenderEffect()
+                    }
+            ) { background() }
+        }
         // New page last so it is drawn on top; keys keep each page's state when the order changes.
         for (idx in listOfNotNull(old, current)) {
             key(idx) {
