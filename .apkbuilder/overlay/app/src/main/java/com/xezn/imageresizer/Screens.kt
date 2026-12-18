@@ -115,7 +115,6 @@ import java.io.File
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
-import com.xezn.imageresizer.anim.Reveal
 import com.xezn.imageresizer.anim.SplitTitle
 import com.xezn.imageresizer.anim.blurEffect
 import com.xezn.imageresizer.anim.seg
@@ -195,7 +194,7 @@ private const val TITLE_STAGGER_MS = 40
 
 /**
  * العنوان الكبير: حروفه تطلع حرف حرف (SplitTitle من HyperSpringAnimations.kt)،
- * والوصف تحته يطلع بعده بشوي. يحجز مكانه بالـ Cascade مثل باقي عناصر الصفحة.
+ * والوصف تحته ثابت بدون حركة. العنوان يحجز مكانه بالـ Cascade مثل باقي عناصر الصفحة.
  */
 @Composable
 private fun Title(ui: UiCtx, c: Cascade, title: String, subtitle: String) {
@@ -210,9 +209,7 @@ private fun Title(ui: UiCtx, c: Cascade, title: String, subtitle: String) {
             charMs = TITLE_CHAR_MS,
             staggerMs = TITLE_STAGGER_MS
         )
-        Reveal(d + TITLE_WAIT + 300, dy = 12.dp) {
-            Text(subtitle, color = ui.subText, fontSize = 14.sp)
-        }
+        Text(subtitle, color = ui.subText, fontSize = 14.sp)
     }
 }
 
@@ -1651,9 +1648,7 @@ private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, c: 
             charMs = TITLE_CHAR_MS,
             staggerMs = TITLE_STAGGER_MS
         )
-        Reveal(d + TITLE_WAIT + 300, dy = 12.dp) {
-            Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
-        }
+        Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
     }
 }
 
