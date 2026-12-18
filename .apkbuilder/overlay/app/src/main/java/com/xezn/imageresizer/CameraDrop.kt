@@ -17,14 +17,13 @@ import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +72,6 @@ object CameraDrop {
 /* الجزيرة (Dynamic Island): لما تندمج الأيقونة بالقطرة وتوصل لنهايتها، القطرة تتمطط لزجاً (مثل قطرة ماء تنقسم وتلتحم)
    وتستقر حبة حول الكاميرا. الضغط عليها يطلق موجة زجاجية (IslandWave) تطلع منها بدون أي حلقات ملونة، وفي مهلة بين الضغطات. */
 private const val DROP_SCALE = 0.78f        // تصغير القطرة/الجزيرة عن الحجم الأصلي
-private const val RAISE_DP = 2f            // رفع الجزيرة شوي حتى تنطبق على الكاميرا بالضبط
 private const val TOP_GAP_DP = 1f           // أقل مسافة بين الجزيرة وحافة الشاشة العليا (صغيرة حتى تنطبق على الكاميرا)
 private const val TAP_REACH_DP = 8f         // الجزيرة تنزل شوي حتى يطلع جزء منها تحت شريط الحالة (النظام ياخذ اللمس داخل شريط الحالة)
 private const val HIT_EXTRA_DP = 14f        // منطقة ضغط إضافية تحت الجزيرة
@@ -116,8 +114,8 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     val dr = camR * DROP_SCALE
     val sbBottom = (insets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0).toFloat()
     val natural = maxOf(camY, dr + with(density) { TOP_GAP_DP.dp.toPx() })
-    // الجزيرة تنطبق على مكان الكاميرا الأمامية بالضبط (بدون نزول) ومرفوعة شوي، وما تطلع فوق حافة الشاشة
-    val dropY = maxOf(natural - with(density) { RAISE_DP.dp.toPx() }, dr)
+    // الجزيرة تنطبق على مكان الكاميرا الأمامية بالضبط (بدون نزول)
+    val dropY = natural
     SideEffect { CameraDrop.cameraY = dropY }
 
     val scope = rememberCoroutineScope()
@@ -147,6 +145,9 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     val thin = maxOf(sq * 0.55f, (over * 3f).coerceAtMost(0.35f))
     val neck = 1f - thin                             // 1 = سمك كامل .. أقل = رقبة أرفع
     val lobeR = dr * (1f - 0.05f * sq) * (1f - 0.05f * pj)
+    // تحويل الجزيرة من قطرة زرقاء لزجاج Liquid Glass: الزجاج يظهر أول ما تبدأ تتشكل الجزيرة، والأزرق يختفي وراه
+    val glassA = smooth(0.05f, 0.55f, iv)
+    val gooA = 1f - smooth(0.25f, 0.8f, iv)
 
     val rest = CameraDrop.rest
     val scrolled = CameraDrop.scroll?.value ?: 0
@@ -161,53 +162,108 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     val gap = (y - dropY) - dr - side / 2f
     val m = 1f - smooth(with(density) { -14.dp.toPx() }, with(density) { 18.dp.toPx() }, gap)
 
+    val iconColor = IconBackgrounds[iconIndex]
+    val blended = lerp(accent, iconColor, 0.5f)
+    val t = smooth(0f, 0.8f, m)
+    val blobColor = lerp(iconColor, blended, t)
+    val dropColor = lerp(accent, blended, t)
     val appear = smooth(0.03f, 0.35f, p)
-    // الدائرة (الأيقونة) نفسها تتحول لزجاج أثناء السحب: الصورة تخف والزجاج يظهر مكانها (بدون أي دائرة ثانية ورا)،
-    // وقرب الكاميرا تنذاب بالقطرة الزجاجية اللي تنتفخ شوي وقت الاندماج وبعدها تتمطط جزيرة
-    val glassB = smooth(0.15f, 0.7f, p)
-    val iconA = 1f - glassB
-    val blobA = glassB * (1f - smooth(0.55f, 1f, m))
-    val swell = 1f + 0.14f * 4f * m * (1f - m)
+    // تتمطط باتجاه القطرة أثناء الالتصاق حتى ما تبقى دائرة
+    val stretch = 4f * m * (1f - m) * 0.35f
 
-    Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
-        // الأيقونة قبل ما تصير زجاج
-        if (iconA > 0.01f) {
-            AppIconThumb(
-                ctx, iconIndex,
-                Modifier
-                    .absoluteOffset { IntOffset((x - side / 2f).roundToInt(), (y - side / 2f).roundToInt()) }
-                    .size(with(density) { side.toDp() })
-                    .graphicsLayer {
-                        alpha = iconA
-                        clip = true
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
-                    }
+    val goo = remember(density) {
+        val r = with(density) { 11.dp.toPx() }
+        // ضباب ثم عتبة على الشفافية = اندماج لزج
+        val threshold = android.graphics.ColorMatrix(
+            floatArrayOf(
+                1f, 0f, 0f, 0f, 0f,
+                0f, 1f, 0f, 0f, 0f,
+                0f, 0f, 1f, 0f, 0f,
+                0f, 0f, 0f, 40f, -5100f
             )
+        )
+        AndroidRenderEffect.createColorFilterEffect(
+            ColorMatrixColorFilter(threshold),
+            AndroidRenderEffect.createBlurEffect(r, r, Shader.TileMode.DECAL)
+        ).asComposeRenderEffect()
+    }
+
+    // طبقة وحدة: الصورة تنرسم SrcAtop فما يطلع منها أي طرف خارج شكل القطرة
+    Box(Modifier.fillMaxWidth().height(320.dp)) {
+    Box(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo; alpha = gooA }) {
+            drawCircle(dropColor, dr * mix(0.3f, 1f, appear) * neck, Offset(camX, dropY), alpha = if (appear > 0f) 1f else 0f)
+            // جسم الأيقونة الذايب: يصغر مع رقبة التمطط حتى ما يمنعها ترق، ويبقى مركزه ثابت
+            val sd = side * neck
+            val w = sd * (1f - stretch * 0.25f)
+            val h = sd * (1f + stretch * 0.5f)
+            val hb = side * (1f + stretch * 0.5f)
+            val cyBlob = y + side / 2f - hb / 2f
+            drawRoundRect(
+                blobColor,
+                topLeft = Offset(x - w / 2f, cyBlob - h / 2f),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(minOf(corner, w / 2f))
+            )
+            // الجزيرة: فصّان + جسر بينهما، والفلتر اللزج يلحمهم
+            if (iv > 0.01f) {
+                drawCircle(dropColor, lobeR, Offset(camX - sep, dropY))
+                drawCircle(dropColor, lobeR, Offset(camX + sep, dropY))
+                val bh = lobeR * 2f * neck
+                if (sep > 1f) {
+                    drawRoundRect(
+                        dropColor,
+                        topLeft = Offset(camX - sep, dropY - bh / 2f),
+                        size = Size(2f * sep, bh),
+                        cornerRadius = CornerRadius(bh / 2f)
+                    )
+                }
+            }
         }
-        // الدائرة الزجاجية (الأيقونة نفسها): Liquid Glass من الـ backdrop
-        if (blobA > 0.01f) {
+        val imageAlpha = 1f - smooth(0.4f, 1f, m)
+        if (imageAlpha > 0f) {
+            // الإحداثيات مطلقة (من يسار الشاشة) حتى مع اتجاه RTL
             Box(
-                Modifier
-                    .absoluteOffset { IntOffset((x - side / 2f).roundToInt(), (y - side / 2f).roundToInt()) }
-                    .size(with(density) { side.toDp() })
-                    .graphicsLayer { alpha = blobA }
-                    .islandGlass(backdrop, side) {
-                        if (corner >= side * 0.49f) Capsule() else RoundedRectangle(with(density) { corner.toDp() })
+                Modifier.fillMaxWidth().height(320.dp).drawWithContent {
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(
+                            Rect(Offset.Zero, size),
+                            Paint().apply { blendMode = BlendMode.SrcAtop }
+                        )
+                        drawContent()
+                        canvas.restore()
                     }
-            )
-        }
-        // قطرة الكاميرا / الجزيرة الزجاجية
-        if (appear > 0f) {
-            val gr = lobeR * mix(0.3f, 1f, appear) * swell
-            val gw = 2f * (sep + gr)
-            val gh = 2f * gr
-            Box(
-                Modifier
-                    .absoluteOffset { IntOffset((camX - gw / 2f).roundToInt(), (dropY - gr).roundToInt()) }
-                    .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
-                    .graphicsLayer { alpha = appear }
-                    .islandGlass(backdrop, gh) { Capsule() }
-            )
+                },
+                contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft
+            ) {
+                AppIconThumb(
+                    ctx, iconIndex,
+                    Modifier
+                        .size(with(density) { side.toDp() })
+                        .graphicsLayer {
+                            alpha = imageAlpha
+                            translationX = x - side / 2f
+                            translationY = y - side / 2f
+                            clip = true
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        // حافة ناعمة تتآكل تدريجياً، فيبقى الشكل الخارجي هو القطرة اللزجة فقط
+                        .drawWithContent {
+                            drawContent()
+                            if (m > 0f) drawRect(
+                                Brush.radialGradient(
+                                    0f to Color.Black,
+                                    (1f - m * 0.9f).coerceIn(0.05f, 0.99f) to Color.Black,
+                                    1f to Color.Transparent,
+                                    radius = size.width / 2f * (1f + (1f - m) * 0.42f)
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                        .blur((m * 8f).dp)
+                )
+            }
         }
 
         // منطقة الضغط على الجزيرة (تشتغل بس لما تستقر). تمتد تحتها شوي لأن النظام ياخذ اللمس داخل شريط الحالة نفسه
@@ -246,17 +302,29 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
             )
         }
     }
+    // الجزيرة الزجاجية (Liquid Glass): شفافة، ضبابية بسيطة، وانكسار قوي عند الحواف. تعرض الي يمر تحتها (مثل كلمة Settings) منكسر
+    if (glassA > 0.01f && iv > 0.01f) {
+        val gw = 2f * (sep + lobeR)
+        val gh = 2f * lobeR
+        val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.06f)))
+        Box(
+            Modifier
+                .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
+                .absoluteOffset { IntOffset((camX - gw / 2f).roundToInt(), (dropY - lobeR).roundToInt()) }
+                .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
+                .graphicsLayer { alpha = glassA }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { Capsule() },
+                    effects = {
+                        vibrancy()
+                        backdropBlur(2.5f.dp.toPx())
+                        lens(minOf(12.dp.toPx(), gh * 0.42f), minOf(26.dp.toPx(), gh * 0.9f))
+                    },
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = 0.07f)) }
+                )
+                .border(0.8.dp, rim, androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
+        )
+    }
+    }
 }
-
-/* زجاج Liquid Glass من مكتبة backdrop للجزيرة: ضبابية بسيطة وانكسار عند الحواف (الشفافية تخلي اللي ورا يبين) */
-private fun Modifier.islandGlass(backdrop: Backdrop, minDim: Float, shape: () -> Shape): Modifier =
-    this.drawBackdrop(
-        backdrop = backdrop,
-        shape = shape,
-        effects = {
-            vibrancy()
-            backdropBlur(2.5f.dp.toPx())
-            lens(minOf(12.dp.toPx(), minDim * 0.42f), minOf(24.dp.toPx(), minDim * 0.9f))
-        },
-        onDrawSurface = { drawRect(Color.White.copy(alpha = 0.06f)) }
-    )

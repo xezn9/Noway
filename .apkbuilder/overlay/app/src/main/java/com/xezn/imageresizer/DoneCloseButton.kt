@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -240,6 +242,8 @@ fun DoneCloseButton(
     val callback by rememberUpdatedState(onAction)
     val density = LocalDensity.current
     val textSize = with(density) { 16.dp.toSp() }
+    // العربي (RTL): الزر على اليسار وينفتح لليمين. الإنجليزي (LTR): الزر على اليمين وينفتح لليسار (نعكس الحركة كلها)
+    val mirror = LocalLayoutDirection.current == LayoutDirection.Ltr
 
     // (×) ⇄ (تم): ما نشغّل الحركة أول تركيب
     var first by remember { mutableStateOf(true) }
@@ -259,11 +263,12 @@ fun DoneCloseButton(
                 contentDescription = if (done) label else closeDescription
                 onClick { callback(); true }
             }
-            .pointerInput(Unit) {
+            .pointerInput(mirror) {
                 detectTapGestures(onPress = { pos ->
                     val u = 1.dp.toPx() / 3f
                     val v = player.values()
-                    if (pos.x / u + OX !in v[X0]..v[X1]) return@detectTapGestures
+                    val px = if (mirror) size.width - pos.x else pos.x
+                    if (px / u + OX !in v[X0]..v[X1]) return@detectTapGestures
 
                     val press = scope.launch {
                         player.play(if (doneNow) PressEdit else PressCheck)
@@ -278,7 +283,7 @@ fun DoneCloseButton(
             }
     ) {
         // الأشكال
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { if (mirror) scaleX = -1f }) {
             val v = player.values()
             val u = 1.dp.toPx() / 3f
             scale(u, u, pivot = Offset.Zero) {
@@ -290,7 +295,7 @@ fun DoneCloseButton(
 
         // نص (تم)
         Box(
-            Modifier.fillMaxSize().dcContent(player, TA, TB, TS, offsetY = 1.5f),
+            Modifier.fillMaxSize().dcContent(player, TA, TB, TS, offsetY = 1.5f, mirror = mirror),
             contentAlignment = Alignment.Center
         ) {
             BasicText(
@@ -301,7 +306,7 @@ fun DoneCloseButton(
         }
 
         // علامة (×)
-        Canvas(Modifier.fillMaxSize().dcContent(player, KA, KB, KS, offsetY = 0f)) {
+        Canvas(Modifier.fillMaxSize().dcContent(player, KA, KB, KS, offsetY = 0f, mirror = mirror)) {
             val u = 1.dp.toPx() / 3f
             val cx = size.width / 2f
             val cy = size.height / 2f
@@ -320,11 +325,13 @@ fun DoneCloseButton(
 
 /** يحرك النص أو العلامة ويا مركز الزر مع الشفافية والتغبيش */
 private fun Modifier.dcContent(
-    player: DcPlayer, alphaI: Int, blurI: Int, scaleI: Int, offsetY: Float
+    player: DcPlayer, alphaI: Int, blurI: Int, scaleI: Int, offsetY: Float, mirror: Boolean
 ) = graphicsLayer {
     val v = player.values()
     val u = 1.dp.toPx() / 3f
-    translationX = ((v[X0] + v[X1]) / 2f - OX - 0.5f) * u - size.width / 2f
+    val p = ((v[X0] + v[X1]) / 2f - OX - 0.5f) * u
+    // بالإنجليزي (LTR) الزر ملتصق باليمين والحركة تنفتح من اليمين لليسار: نعكس المركز حول منتصف الصندوق
+    translationX = if (mirror) size.width / 2f - p else p - size.width / 2f
     translationY = offsetY * u
     alpha = v[alphaI].coerceIn(0f, 1f)
     scaleX = v[scaleI]
