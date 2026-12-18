@@ -170,13 +170,13 @@ private fun DimStageEmpty(ui: UiCtx, busy: Boolean) {
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                if (busy) "جارٍ التحميل..." else "اضغط لاختيار صورة",
+                if (busy) tr("جارٍ التحميل...", "Loading...") else tr("اضغط لاختيار صورة", "Tap to choose a photo"),
                 color = ui.text,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(4.dp))
-            Text("وشاهد الإطار يتغيّر مع كل رقم", color = ui.subText, fontSize = 13.sp)
+            Text(tr("وشاهد الإطار يتغيّر مع كل رقم", "and watch the frame change with every number"), color = ui.subText, fontSize = 13.sp)
         }
     }
 }
@@ -317,7 +317,7 @@ private fun DimStageContent(
 
         // الأصلية (يسار فوق)
         Text(
-            text = "الأصلية ${image.origW} × ${image.origH}",
+            text = tr("الأصلية ${image.origW} × ${image.origH}", "Original ${image.origW} × ${image.origH}"),
             color = ui.subText,
             fontSize = 12.sp,
             modifier = Modifier
@@ -345,7 +345,7 @@ private fun DimStageContent(
         }
         // تلميح تغيير الصورة
         Text(
-            text = if (busy) "جارٍ التحميل..." else "اضغط على المنصّة لتغيير الصورة",
+            text = if (busy) tr("جارٍ التحميل...", "Loading...") else tr("اضغط على المنصّة لتغيير الصورة", "Tap the platform to change the photo"),
             color = lerp(ui.accent, ui.text, 0.35f).copy(alpha = 0.85f),
             fontSize = 11.sp,
             modifier = Modifier
@@ -398,8 +398,8 @@ fun DimInputs(
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DimRowGap)) {
-            DimFieldRow(ui, "العرض", R.drawable.ic_row_width, WidthColor, wText, onW)
-            DimFieldRow(ui, "الطول", R.drawable.ic_row_height, HeightColor, hText, onH)
+            DimFieldRow(ui, tr("العرض", "Width"), R.drawable.ic_row_width, WidthColor, wText, onW)
+            DimFieldRow(ui, tr("الطول", "Height"), R.drawable.ic_row_height, HeightColor, hText, onH)
         }
         // القوس + القفل (على جهة النهاية)
         Box(
@@ -496,7 +496,7 @@ private fun DimFieldRow(
             }
         )
         Spacer(Modifier.width(8.dp))
-        Text("بكسل", color = ui.subText, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        Text(tr("بكسل", "px"), color = ui.subText, fontSize = 14.sp, maxLines = 1, softWrap = false)
     }
 }
 

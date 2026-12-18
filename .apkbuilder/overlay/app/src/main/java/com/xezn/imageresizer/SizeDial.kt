@@ -170,12 +170,12 @@ fun SizeFileStrip(ui: UiCtx, image: LoadedImage?, busy: Boolean, onClick: () -> 
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    if (busy) "جارٍ التحميل..." else "اختيار صورة",
+                    if (busy) tr("جارٍ التحميل...", "Loading...") else tr("اختيار صورة", "Choose photo"),
                     color = ui.text,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Text("اضغط لاختيار الصورة المراد ضبط حجمها", color = ui.subText, fontSize = 13.sp)
+                Text(tr("اضغط لاختيار الصورة المراد ضبط حجمها", "Tap to choose the photo to resize"), color = ui.subText, fontSize = 13.sp)
             }
         } else {
             val bmp = remember(image) { image.preview.asImageBitmap() }
@@ -213,7 +213,7 @@ fun SizeFileStrip(ui: UiCtx, image: LoadedImage?, busy: Boolean, onClick: () -> 
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
-                    if (busy) "..." else "تغيير",
+                    if (busy) "..." else tr("تغيير", "Change"),
                     color = ui.accent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
@@ -402,7 +402,7 @@ fun SizeDialCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text("الحجم المطلوب", color = ui.subText, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    Text(tr("الحجم المطلوب", "Target size"), color = ui.subText, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     val digits = max(sizeText.length, 3)
                     val numSize = ((inner.value / (digits * 0.62f)) / fontScale).coerceIn(28f, 58f).sp
                     BasicTextField(
@@ -449,7 +449,7 @@ fun SizeDialCard(
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        "أقصى شيء 10 ميجابايت",
+                        tr("أقصى شيء 10 ميجابايت", "Maximum is 10 MB"),
                         color = lerp(ui.accent, ui.text, 0.35f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -469,7 +469,7 @@ fun SizeDialCard(
             saved == null -> "—"
             else -> "${abs(saved).roundToInt()}%"
         }
-        val savedLabel = if (saved != null && saved < 0) "الزيادة" else "التوفير"
+        val savedLabel = if (saved != null && saved < 0) tr("الزيادة", "Increase") else tr("التوفير", "Savings")
         val savedColor = when {
             saved == null -> ui.subText
             saved < 0 -> IosColors.Orange
@@ -482,9 +482,9 @@ fun SizeDialCard(
                 .padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StatCell(ui, "الحالي", if (currentBytes != null) formatBytes(currentBytes) else "—", ui.text, Modifier.weight(1f))
+            StatCell(ui, tr("الحالي", "Current"), if (currentBytes != null) formatBytes(currentBytes) else "—", ui.text, Modifier.weight(1f))
             StatDivider(ui)
-            StatCell(ui, "المطلوب", if (hasTarget) formatBytes(target.toLong()) else "—", accent, Modifier.weight(1f))
+            StatCell(ui, tr("المطلوب", "Target"), if (hasTarget) formatBytes(target.toLong()) else "—", accent, Modifier.weight(1f))
             StatDivider(ui)
             StatCell(ui, savedLabel, savedText, savedColor, Modifier.weight(1f))
         }

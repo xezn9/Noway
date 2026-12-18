@@ -179,7 +179,7 @@ private fun resolveStart(path: String?): File {
 /** اسم يظهر للمستخدم: مسار نسبي من جذر التخزين الداخلي (مثل Download/Resized) */
 internal fun storageRelativeLabel(dir: File): String {
     val rel = dir.path.removePrefix(storageRoot().path).trim('/')
-    return if (rel.isEmpty()) "التخزين الداخلي" else rel
+    return if (rel.isEmpty()) tr("التخزين الداخلي", "Internal storage") else rel
 }
 
 private fun listDir(dir: File): List<BrowserEntry> {
@@ -266,19 +266,21 @@ private fun AnimatedContentTransitionScope<File>.dirTransition(big: Boolean): Co
     val forward = targetState.path.startsWith(initialState.path + "/")
     val dur = if (big) 440 else 380
     val inDiv = if (big) 1 else 3
+    // اتجاه الانزلاق مطلق (بكسلات): بالعربية (RTL) المجلد الأعمق يدخل من اليسار، وبالإنجليزية (LTR) من اليمين
+    val sg = if (Lang.isRtl) 1 else -1
     return if (forward) {
         ContentTransform(
-            targetContentEnter = slideInHorizontally(tween(dur, easing = POWER4_OUT)) { -it / inDiv } +
+            targetContentEnter = slideInHorizontally(tween(dur, easing = POWER4_OUT)) { sg * (-it / inDiv) } +
                 fadeIn(tween(260)),
-            initialContentExit = slideOutHorizontally(tween(dur, easing = POWER4_OUT)) { it / (if (big) 4 else 3) } +
+            initialContentExit = slideOutHorizontally(tween(dur, easing = POWER4_OUT)) { sg * (it / (if (big) 4 else 3)) } +
                 fadeOut(tween(200)),
             targetContentZIndex = 1f
         )
     } else {
         ContentTransform(
-            targetContentEnter = slideInHorizontally(tween(dur, easing = POWER4_OUT)) { it / (if (big) 4 else 3) } +
+            targetContentEnter = slideInHorizontally(tween(dur, easing = POWER4_OUT)) { sg * (it / (if (big) 4 else 3)) } +
                 fadeIn(tween(260)),
-            initialContentExit = slideOutHorizontally(tween(dur, easing = POWER4_OUT)) { -it / inDiv } +
+            initialContentExit = slideOutHorizontally(tween(dur, easing = POWER4_OUT)) { sg * (-it / inDiv) } +
                 fadeOut(tween(200)),
             targetContentZIndex = -1f
         )
@@ -347,7 +349,7 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
             current = dir   // ندخل المجلد الجديد على طول (بانيميشن الدخول)
             reload++
         } else {
-            Toast.makeText(ctx, "تعذر إنشاء المجلد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("تعذر إنشاء المجلد", "Couldn't create the folder"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -385,10 +387,10 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
         if (!access) {
             CenterMessage(
                 ui = ui,
-                text = "نحتاج إذن الوصول لكل الملفات حتى نعرض المجلدات هنا",
-                primary = "السماح بالوصول" to { requestAccess() },
+                text = tr("نحتاج إذن الوصول لكل الملفات حتى نعرض المجلدات هنا", "We need access to all files to show folders here"),
+                primary = tr("السماح بالوصول", "Allow access") to { requestAccess() },
                 secondary = state.onSystemPicker?.let { fallback ->
-                    "استخدام مستعرض النظام" to {
+                    tr("استخدام مستعرض النظام", "Use the system picker") to {
                         state.close()
                         fallback()
                     }
@@ -413,7 +415,7 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                     ) { dir ->
                         Column {
                             Text(
-                                if (dir.path == root.path) "التخزين الداخلي" else dir.name,
+                                if (dir.path == root.path) tr("التخزين الداخلي", "Internal storage") else dir.name,
                                 color = ui.text,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
@@ -492,7 +494,7 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                                 .padding(horizontal = 18.dp, vertical = 12.dp)
                         ) {
                             if (newName.isEmpty()) {
-                                Text("اسم المجلد الجديد", color = ui.subText, fontSize = 16.sp)
+                                Text(tr("اسم المجلد الجديد", "New folder name"), color = ui.subText, fontSize = 16.sp)
                             }
                             BasicTextField(
                                 value = newName,
@@ -522,7 +524,7 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("إنشاء", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("إنشاء", "Create"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -579,7 +581,7 @@ private fun FileBrowserContent(state: FileBrowserState, ui: UiCtx, onDismissed: 
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (writable) "اختيار هذا المجلد" else "لا يمكن الحفظ في هذا المجلد",
+                    if (writable) tr("اختيار هذا المجلد", "Choose this folder") else tr("لا يمكن الحفظ في هذا المجلد", "Can't save in this folder"),
                     color = pickText,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -616,8 +618,8 @@ private fun DirContent(
             .background(bg)
     ) {
         when {
-            list == null -> CenterMessage(ui = ui, text = "جارٍ التحميل...")
-            list.isEmpty() -> CenterMessage(ui = ui, text = "المجلد فارغ")
+            list == null -> CenterMessage(ui = ui, text = tr("جارٍ التحميل...", "Loading..."))
+            list.isEmpty() -> CenterMessage(ui = ui, text = tr("المجلد فارغ", "This folder is empty"))
             else -> LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(3),

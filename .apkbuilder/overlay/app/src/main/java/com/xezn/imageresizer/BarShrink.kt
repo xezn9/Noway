@@ -131,7 +131,7 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("معاينة الحركة", color = ui.subText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(tr("معاينة الحركة", "Animation preview"), color = ui.subText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 
         Box(
             modifier = Modifier
@@ -182,12 +182,12 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
             }
 
             // الشريط السفلي الحقيقي (نفس مكوّن Glasmio المستخدم بالتطبيق) ويصغر بنفس الحركة
-            val tabs = remember {
+            val tabs = remember(Lang.current) {
                 listOf(
-                    GlasmioTabItem(0, "الأبعاد", SfSymbol.Resize),
-                    GlasmioTabItem(1, "الحجم", SfSymbol.Document),
-                    GlasmioTabItem(2, "الصيغة", SfSymbol.DocRichtext),
-                    GlasmioTabItem(3, "الإعدادات", SfSymbol.SliderHorizontal3)
+                    GlasmioTabItem(0, tr("الأبعاد", "Dimensions"), SfSymbol.Resize),
+                    GlasmioTabItem(1, tr("الحجم", "Size"), SfSymbol.Document),
+                    GlasmioTabItem(2, tr("الصيغة", "Format"), SfSymbol.DocRichtext),
+                    GlasmioTabItem(3, tr("الإعدادات", "Settings"), SfSymbol.SliderHorizontal3)
                 )
             }
             val compactProgress = remember { mutableStateOf(0f) }

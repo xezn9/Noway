@@ -154,7 +154,7 @@ private fun queryImages(ctx: Context): List<GalleryImage> {
             val bucketCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
             while (c.moveToNext()) {
                 val id = c.getLong(idCol)
-                out.add(GalleryImage(id, ContentUris.withAppendedId(base, id), c.getString(bucketCol) ?: "أخرى"))
+                out.add(GalleryImage(id, ContentUris.withAppendedId(base, id), c.getString(bucketCol) ?: tr("أخرى", "Other")))
             }
         }
     return out
@@ -212,19 +212,19 @@ private fun GalleryContent(state: GalleryState, ui: UiCtx, onDismissed: () -> Un
         when {
             !access -> CenterMessage(
                 ui = ui,
-                text = "نحتاج إذن الوصول للصور حتى نعرضها هنا",
-                primary = "السماح بالوصول" to { permLauncher.launch(readPermissions()) },
-                secondary = "استخدام مستعرض النظام" to {
+                text = tr("نحتاج إذن الوصول للصور حتى نعرضها هنا", "We need photo access to show your images here"),
+                primary = tr("السماح بالوصول", "Allow access") to { permLauncher.launch(readPermissions()) },
+                secondary = tr("استخدام مستعرض النظام", "Use the system picker") to {
                     systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
             )
 
-            list == null -> CenterMessage(ui = ui, text = "جارٍ تحميل الصور...")
+            list == null -> CenterMessage(ui = ui, text = tr("جارٍ تحميل الصور...", "Loading photos..."))
 
             list.isEmpty() -> CenterMessage(
                 ui = ui,
-                text = "ما لقيت صور بالجهاز",
-                primary = "استخدام مستعرض النظام" to {
+                text = tr("ما لقيت صور بالجهاز", "No photos found on this device"),
+                primary = tr("استخدام مستعرض النظام", "Use the system picker") to {
                     systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
             )
@@ -248,13 +248,13 @@ private fun GalleryContent(state: GalleryState, ui: UiCtx, onDismissed: () -> Un
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "تظهر فقط الصور اللي سمحت بها",
+                                    tr("تظهر فقط الصور اللي سمحت بها", "Only the photos you allowed are shown"),
                                     color = ui.subText,
                                     fontSize = 13.sp,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    "عرض الكل",
+                                    tr("عرض الكل", "Show all"),
                                     color = ui.accent,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,

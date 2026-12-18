@@ -230,7 +230,7 @@ object ImageUtils {
                 else -> JPG_QUALITY
             }
             val encoded = BufferedOutputStream(FileOutputStream(tmp), 256 * 1024).use { bmp.compress(cf, quality, it) }
-            if (!encoded) return ConvertResult(false, "فشل ترميز الصورة", 0L, 0, 0)
+            if (!encoded) return ConvertResult(false, tr("فشل ترميز الصورة", "Failed to encode the image"), 0L, 0, 0)
             val total = tmp.length()
             val r = saveStream(ctx, img.name, p, total, format) { os ->
                 FileInputStream(tmp).use { it.copyTo(os, 256 * 1024) }
@@ -279,7 +279,7 @@ object ImageUtils {
                 }
             }
         }
-        val result = best ?: return SaveResult(false, "تعذر الوصول لهذا الحجم، جرّب حجماً أكبر")
+        val result = best ?: return SaveResult(false, tr("تعذر الوصول لهذا الحجم، جرّب حجماً أكبر", "Couldn't reach this size, try a larger one"))
         // الصورة الآن أقل من أو تساوي الحجم المطلوب بأعلى جودة ممكنة، والباقي نملأه بحشو غير مرئي
         // حتى يصير الملف بالضبط بالحجم المطلوب (بايت ببايت)، حتى لو أكبر من الأصل بكثير.
         val pad = targetBytes - result.size.toLong()
@@ -382,7 +382,7 @@ object ImageUtils {
     fun save(ctx: Context, bytes: ByteArray, originalName: String, p: ExportPrefs): SaveResult =
         saveStream(ctx, originalName, p, bytes.size.toLong()) { it.write(bytes) }
 
-    private fun sizeLabel(total: Long) = "${formatBytes(total)} = $total بايت"
+    private fun sizeLabel(total: Long) = tr("${formatBytes(total)} = $total بايت", "${formatBytes(total)} = $total bytes")
 
     private fun uniqueFile(dir: File, base: String, ext: String): File {
         var f = File(dir, "$base.$ext")
@@ -411,7 +411,7 @@ object ImageUtils {
             BufferedOutputStream(FileOutputStream(file), 256 * 1024).use { write(it) }
             // يظهر الملف بالمعرض مباشرة
             MediaScannerConnection.scanFile(ctx, arrayOf(file.absolutePath), arrayOf(mime), null)
-            SaveResult(true, "تم الحفظ في المجلد المخصص (${sizeLabel(totalBytes)})")
+            SaveResult(true, tr("تم الحفظ في المجلد المخصص (${sizeLabel(totalBytes)})", "Saved to the custom folder (${sizeLabel(totalBytes)})"))
         } catch (_: Exception) {
             runCatching { file.delete() }   // ملف ناقص: نحذفه
             null
@@ -450,7 +450,7 @@ object ImageUtils {
                             val os = ctx.contentResolver.openOutputStream(file.uri)
                             if (os != null) {
                                 BufferedOutputStream(os, 256 * 1024).use { write(it) }
-                                return SaveResult(true, "تم الحفظ في المجلد المخصص (${sizeLabel(totalBytes)})")
+                                return SaveResult(true, tr("تم الحفظ في المجلد المخصص (${sizeLabel(totalBytes)})", "Saved to the custom folder (${sizeLabel(totalBytes)})"))
                             }
                         }
                     }
@@ -471,18 +471,18 @@ object ImageUtils {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val newUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: return SaveResult(false, "تعذر إنشاء الملف")
+                ?: return SaveResult(false, tr("تعذر إنشاء الملف", "Couldn't create the file"))
             uri = newUri
-            val os = resolver.openOutputStream(newUri) ?: return SaveResult(false, "تعذر الكتابة في الملف")
+            val os = resolver.openOutputStream(newUri) ?: return SaveResult(false, tr("تعذر الكتابة في الملف", "Couldn't write to the file"))
             BufferedOutputStream(os, 256 * 1024).use { write(it) }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(newUri, values, null, null)
-            val prefix = if (folderFailed) "تعذر استخدام المجلد المخصص، " else ""
-            SaveResult(true, "${prefix}تم الحفظ في التنزيلات (${sizeLabel(totalBytes)})")
+            val prefix = if (folderFailed) tr("تعذر استخدام المجلد المخصص، ", "Couldn't use the custom folder. ") else ""
+            SaveResult(true, tr("${prefix}تم الحفظ في التنزيلات (${sizeLabel(totalBytes)})", "${prefix}Saved to Downloads (${sizeLabel(totalBytes)})"))
         } catch (e: Exception) {
             uri?.let { u -> runCatching { resolver.delete(u, null, null) } }   // ما نخلي ملف ناقص
-            SaveResult(false, "فشل الحفظ: ${e.message}")
+            SaveResult(false, tr("فشل الحفظ: ${e.message}", "Save failed: ${e.message}"))
         }
     }
 }

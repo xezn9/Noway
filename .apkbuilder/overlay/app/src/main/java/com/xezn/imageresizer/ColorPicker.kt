@@ -146,7 +146,7 @@ fun ColumnScope.CustomAccentRows(ui: UiCtx, settings: SettingsStore) {
     val v = settings.accentVal
     val current = hsvColor(h, s, v)
 
-    IosRow(ui, "لون مخصص", icon = R.drawable.ic_row_palette, iconBg = IosColors.Pink) {
+    IosRow(ui, tr("لون مخصص", "Custom color"), icon = R.drawable.ic_row_palette, iconBg = IosColors.Pink) {
         Box(
             Modifier
                 .size(30.dp)
@@ -165,18 +165,18 @@ fun ColumnScope.CustomAccentRows(ui: UiCtx, settings: SettingsStore) {
         (0..6).map { hsvColor(it * 60f, 1f, 1f) }
     )
     ColorSliderRow(
-        ui, "الدرجة", (h / 360f * 100f).roundToInt(), h / 360f, hueBrush, current
+        ui, tr("الدرجة", "Hue"), (h / 360f * 100f).roundToInt(), h / 360f, hueBrush, current
     ) { settings.updateCustomAccent(h = it * 360f) }
 
     IosDivider(ui, withIcon = false)
     ColorSliderRow(
-        ui, "التشبّع", (s * 100f).roundToInt(), s,
+        ui, tr("التشبّع", "Saturation"), (s * 100f).roundToInt(), s,
         Brush.horizontalGradient(listOf(hsvColor(h, 0f, v), hsvColor(h, 1f, v))), current
     ) { settings.updateCustomAccent(s = it) }
 
     IosDivider(ui, withIcon = false)
     ColorSliderRow(
-        ui, "السطوع", (v * 100f).roundToInt(), v,
+        ui, tr("السطوع", "Brightness"), (v * 100f).roundToInt(), v,
         Brush.horizontalGradient(listOf(Color.Black, hsvColor(h, s, 1f))), current
     ) { settings.updateCustomAccent(v = it) }
 }
@@ -248,18 +248,18 @@ fun CustomAccentMenuContent(ui: UiCtx, settings: SettingsStore) {
     ) {
         val hueBrush = Brush.horizontalGradient((0..6).map { hsvColor(it * 60f, 1f, 1f) })
         ColorSliderRow(
-            ui, "الدرجة", (h / 360f * 100f).roundToInt(), h / 360f, hueBrush, current
+            ui, tr("الدرجة", "Hue"), (h / 360f * 100f).roundToInt(), h / 360f, hueBrush, current
         ) { settings.updateCustomAccent(h = it * 360f) }
 
         IosDivider(ui, withIcon = false)
         ColorSliderRow(
-            ui, "التشبّع", (s * 100f).roundToInt(), s,
+            ui, tr("التشبّع", "Saturation"), (s * 100f).roundToInt(), s,
             Brush.horizontalGradient(listOf(hsvColor(h, 0f, v), hsvColor(h, 1f, v))), current
         ) { settings.updateCustomAccent(s = it) }
 
         IosDivider(ui, withIcon = false)
         ColorSliderRow(
-            ui, "السطوع", (v * 100f).roundToInt(), v,
+            ui, tr("السطوع", "Brightness"), (v * 100f).roundToInt(), v,
             Brush.horizontalGradient(listOf(Color.Black, hsvColor(h, s, 1f))), current
         ) { settings.updateCustomAccent(v = it) }
     }

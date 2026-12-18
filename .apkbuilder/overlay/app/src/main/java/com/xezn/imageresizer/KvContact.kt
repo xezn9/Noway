@@ -1170,9 +1170,9 @@ private fun KvLoading() {
     val target = if (extracting) 1f else KvFrames.progress
     val bar by animateFloatAsState(target, tween(250, easing = LinearEasing), label = "kvbar")
     val sub = when {
-        extracting -> "جاري تجهيز الصور…"
-        offline -> "تعذر التحميل، تأكد من الإنترنت. سيكمل التحميل تلقائياً من حيث وصل."
-        total <= 0L -> "جاري الاتصال…"
+        extracting -> tr("جاري تجهيز الصور…", "Preparing images…")
+        offline -> tr("تعذر التحميل، تأكد من الإنترنت. سيكمل التحميل تلقائياً من حيث وصل.", "Download failed, check your internet connection. It will resume automatically where it stopped.")
+        total <= 0L -> tr("جاري الاتصال…", "Connecting…")
         else -> String.format(
             Locale.US, "%d%%  (%.1f / %.1f MB)",
             (KvFrames.progress * 100f).toInt(), done / 1048576f, total / 1048576f
@@ -1192,7 +1192,7 @@ private fun KvLoading() {
     ) {
         Column(Modifier.padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(
-                "جاري تحميل الصفحة",
+                tr("جاري تحميل الصفحة", "Loading page"),
                 style = TextStyle(fontSize = spx(20f), fontWeight = FontWeight.Bold, color = pal.ink, textAlign = TextAlign.Center)
             )
             Box(
@@ -1218,7 +1218,7 @@ private fun KvLoading() {
             )
             if (offline) {
                 BasicText(
-                    "إعادة المحاولة",
+                    tr("إعادة المحاولة", "Try again"),
                     style = TextStyle(
                         fontSize = spx(13f), fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center
                     ),

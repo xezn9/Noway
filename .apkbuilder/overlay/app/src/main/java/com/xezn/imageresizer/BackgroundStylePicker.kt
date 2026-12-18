@@ -32,7 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** أسماء أنماط الخلفية بنفس ترتيب SettingsStore.bgStyle: 0 سادة، 1 منقطة، 2 شبكية، 3 مائلة */
-val BgStyleNames = listOf("سادة", "منقطة", "شبكية", "مائلة")
+val BgStyleNames: List<String>
+    get() = listOf(tr("سادة", "Plain"), tr("منقطة", "Dotted"), tr("شبكية", "Grid"), tr("مائلة", "Diagonal"))
 
 /**
  * رسم توضيحي للخلفيات الأربع (سادة، منقطة، شبكية، مائلة) بشبكة 2×2، وتحت كل واحدة اسمها.

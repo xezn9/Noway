@@ -596,6 +596,16 @@ class LiquidMenuRequest(
     val content: (@Composable (close: () -> Unit) -> Unit)? = null,
     /** سرعة هذي القائمة: أكبر = أبطأ (الافتراضي نفس سرعة باقي القوائم). */
     val timeScale: Float = TIME_SCALE,
+    /**
+     * زر كامل (بخلفيته) يتحول لقائمة: [anchorContent] يملأ حدود [anchor] كلها بدل نص صغير يلصق بطرف الصف،
+     * وهامش الـ pill = [anchorInset] (صفر للزر الكامل عشان الـ pill يطابق الزر بالضبط).
+     */
+    val anchorFill: Boolean = false,
+    val anchorInset: DpSize = DpSize(10.dp, 6.dp),
+    /** لون خلفية الزر الكامل: الـ pill والقائمة يستخدمون نفس اللون حتى ما يبين أي فرق وقت التحول. null = لون القوائم العادي. */
+    val anchorColor: Color? = null,
+    /** القائمة بنفس عرض الزر (بدل عرض أطول خيار). */
+    val matchAnchorWidth: Boolean = false,
 ) {
     /** عدد العناصر اللي تظهر بالتتابع: المحتوى المخصص يطلع ككتلة وحدة. */
     internal val itemCount: Int get() = if (content != null) 1 else options().size
@@ -631,6 +641,9 @@ class LiquidMenuState(private val scope: CoroutineScope) {
     /** وقت الإغلاق اللي بدأت منه حركة مقلوبة من الفتح (البرعم يطلع بنعومة بعده). */
     internal var fadeFrom by mutableStateOf<Float?>(null)
     private var job: Job? = null
+
+    /** true لما ما فيه قائمة مفتوحة ولا انيميشن شغال (يُقرأ داخل التركيب فيتحدث تلقائياً). */
+    val isClosed: Boolean get() = phase == Phase.Closed
 
     /** مفتاح الصف اللي قائمته شغالة الحين (الصف يخفي نصه الحقيقي وقت الحركة). */
     val activeKey: Any? get() = if (phase == Phase.Closed || !overlayDrawn) null else request?.key
@@ -773,7 +786,16 @@ private class MenuGeo(
     val w: Float,
     val h: Float,
     val finalRadius: Float,
+    /**
+     * LTR (الإنجليزية): الفيديو الأصلي مرسوم والـ pill على اليسار والقائمة تمتد لليمين. لما يكون النص على اليمين
+     * (اتجاه LTR) نرسم نفس الحركة معكوسة أفقياً حول مركز الـ pill، فيتقلص الـ pill باتجاه اليمين بدل اليسار.
+     */
+    val flip: Boolean = false,
 ) {
+    private val cxA = (a[0] + a[2]) / 2f
+    /** القائمة النهائية بعالم الحساب (معكوسة أفقياً لو flip). */
+    private val md: FloatArray =
+        if (flip) floatArrayOf(2f * cxA - mDown[2], mDown[1], 2f * cxA - mDown[0], mDown[3]) else mDown
     private val kx = (a[2] - a[0]) / (REST_PILL[2] - REST_PILL[0])
     private val ky = (a[3] - a[1]) / (REST_PILL[3] - REST_PILL[1])
     private val mk = (mDown[3] - mDown[1]) / (FINAL_BODY[3] - FINAL_BODY[1])
@@ -784,13 +806,15 @@ private class MenuGeo(
         val pl = (REST_PILL[0] - r[0]) / (REST_PILL[0] - FINAL_BODY[0])
         val pr = (r[2] - REST_PILL[2]) / (FINAL_BODY[2] - REST_PILL[2])
         val pb = (r[3] - REST_PILL[3]) / (FINAL_BODY[3] - REST_PILL[3])
-        val l = if (pl < 0f) a[0] + (r[0] - REST_PILL[0]) * kx else a[0] + (mDown[0] - a[0]) * pl
-        val rr = if (pr < 0f) a[2] + (r[2] - REST_PILL[2]) * kx else a[2] + (mDown[2] - a[2]) * pr
-        val b = if (pb < 0f) a[3] + (r[3] - REST_PILL[3]) * ky else a[3] + (mDown[3] - a[3]) * pb
+        val l = if (pl < 0f) a[0] + (r[0] - REST_PILL[0]) * kx else a[0] + (md[0] - a[0]) * pl
+        val rr = if (pr < 0f) a[2] + (r[2] - REST_PILL[2]) * kx else a[2] + (md[2] - a[2]) * pr
+        val b = if (pb < 0f) a[3] + (r[3] - REST_PILL[3]) * ky else a[3] + (md[3] - a[3]) * pb
         val cpb = pb.coerceIn(0f, 1f)
         val sy = ky + (mk - ky) * cpb
-        val t = a[1] + (mDown[1] - a[1]) * cpb + (r[1] - REST_PILL[1]) * sy
-        return if (up) floatArrayOf(l, 2f * cy - b, rr, 2f * cy - t) else floatArrayOf(l, t, rr, b)
+        val t = a[1] + (md[1] - a[1]) * cpb + (r[1] - REST_PILL[1]) * sy
+        val outL = if (flip) 2f * cxA - rr else l
+        val outR = if (flip) 2f * cxA - l else rr
+        return if (up) floatArrayOf(outL, 2f * cy - b, outR, 2f * cy - t) else floatArrayOf(outL, t, outR, b)
     }
 
     /** نصف القطر: نفس منحنى الفيديو، مقيس على حجم القائمة الحقيقي ومقصوص على نصف أصغر ضلع. */
@@ -822,7 +846,8 @@ private fun MorphOverlay(
     var origin by remember { mutableStateOf(Offset.Zero) }
     var screen by remember { mutableStateOf(IntSize.Zero) }
 
-    val menuColor = if (dark) Color(0xFF212126) else Color(0xFFF1F1F6)
+    // الزر الكامل له لون خلفية خاص: القائمة والـ pill ياخذون نفس لونه (ما يبين أي فرق لون وقت التحول)
+    val menuColor = req.anchorColor ?: if (dark) Color(0xFF212126) else Color(0xFFF1F1F6)
     val rimColor = if (dark) Color.White else Color.Black
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -836,7 +861,7 @@ private fun MorphOverlay(
         SideEffect { if (!state.overlayDrawn) state.overlayDrawn = true }
 
         val options = req.options()
-        val geo = remember(req, screen, options, origin) {
+        val geo = remember(req, screen, options, origin, contentDir) {
             with(density) {
                 val rowH = ROW_H.dp.toPx()
                 val vPad = V_PAD.dp.toPx()
@@ -846,19 +871,20 @@ private fun MorphOverlay(
                 val cs = req.contentSize
                 val w: Float
                 val h: Float
+                // النص بإحداثيات الـ overlay + هامش عشان الـ pill يكون أكبر شوي من النص (الزر الكامل: بدون هامش)
+                val b = req.anchor.translate(-origin.x, -origin.y)
+                val insX = req.anchorInset.width.toPx()
+                val insY = req.anchorInset.height.toPx()
+                val a = floatArrayOf(b.left - insX, b.top - insY, b.right + insX, b.bottom + insY)
                 if (req.content != null && cs != null) {
                     // محتوى مخصص: الحجم يجي من الطلب (والعرض ما يتعدى الشاشة)
                     w = min(cs.width.toPx(), screen.width - 2f * margin)
                     h = cs.height.toPx()
                 } else {
                     val widest = options.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
-                    w = max(widest + 2f * hPad, 150.dp.toPx())
+                    w = if (req.matchAnchorWidth) max(a[2] - a[0], 150.dp.toPx()) else max(widest + 2f * hPad, 150.dp.toPx())
                     h = options.size * rowH + 2f * vPad
                 }
-
-                // النص بإحداثيات الـ overlay + هوامش عشان الـ pill يكون أكبر شوي من النص
-                val b = req.anchor.translate(-origin.x, -origin.y)
-                val a = floatArrayOf(b.left - 10.dp.toPx(), b.top - 6.dp.toPx(), b.right + 10.dp.toPx(), b.bottom + 6.dp.toPx())
 
                 // أفقياً: القائمة تطلع من جهة النص (يسار الشاشة -> تمتد يمين، والعكس)
                 var l = if ((a[0] + a[2]) / 2f < screen.width / 2f) a[0] else a[2] - w
@@ -871,7 +897,7 @@ private fun MorphOverlay(
                 val m = floatArrayOf(l, top, l + w, top + h)
                 val cyA = (a[1] + a[3]) / 2f
                 val mDown = if (up) floatArrayOf(m[0], 2f * cyA - m[3], m[2], 2f * cyA - m[1]) else m
-                MenuGeo(a, m, mDown, up, w, h, finalRadius = 40.dp.toPx())   // كان 22: أكبر = حواف أكثر دائرية (ينقص تلقائياً لنص أصغر ضلع)
+                MenuGeo(a, m, mDown, up, w, h, finalRadius = 40.dp.toPx(), flip = contentDir == LayoutDirection.Ltr)   // كان 22: أكبر = حواف أكثر دائرية (ينقص تلقائياً لنص أصغر ضلع)
             }
         }
 
@@ -900,9 +926,12 @@ private fun MorphOverlay(
         val bodyColor = lerp(menuColor, pressed, ((fr.bodyGray - 31f) / (86f - 31f)).coerceIn(0f, 1f))
         val pillColor = lerp(menuColor, pressed, ((fr.pillGray - 31f) / (87f - 31f)).coerceIn(0f, 1f))
         // النص ما عنده خلفية دائمة: الـ pill يطلع بنعومة أول الفتح ويذوب بعد ما يستقر وقت الإغلاق
+        // الزر الكامل (anchorColor) الـ pill حقه يبقى ظاهر بالكامل طول الحركة: الزر الحقيقي مخفي تحته
+        // ويرجع نفس الشكل بالضبط لما تنتهي الحركة، فما نذوّبه.
+        val solidAnchor = req.anchorColor != null
         val pillFade = when (state.phase) {
-            Phase.Opening -> smooth01(t / 0.03f)
-            Phase.Closing -> (1f - smooth01((t - 0.40f) / 0.17f)) *
+            Phase.Opening -> if (solidAnchor) 1f else smooth01(t / 0.03f)
+            Phase.Closing -> (if (solidAnchor) 1f else 1f - smooth01((t - 0.40f) / 0.17f)) *
                 (state.fadeFrom?.let { smooth01((t - it) / 0.03f) } ?: 1f)   // البرعم يطلع بنعومة بعد المقاطعة
             else -> 1f
         }
@@ -995,19 +1024,26 @@ private fun MorphOverlay(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // النص يلصق بنفس الطرف اللي يلصق فيه نص الصف الحقيقي (الطرف الأخير من الصف: يسار في RTL)، مو بالوسط.
-                // قبل كان بالوسط: لما يتغير الاختيار يتغير عرض النص (الاسم الأصلي / اسم مخصص) فيجلس النص بمكان غير مكان
-                // النص الحقيقي، وعند تسليم الحركة للصف الحقيقي يقفز النص مرة يمين ومرة يسار. unbounded = عشان النص
-                // الأعرض ما ينقص ولا ينكسر سطرين داخل مربع بعرض النص القديم. الـ 10.dp = نفس هامش الـ pill في geo.a.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .wrapContentWidth(
-                            if (contentDir == LayoutDirection.Rtl) Alignment.Start else Alignment.End,
-                            unbounded = true
-                        )
-                        .padding(horizontal = 10.dp)
-                ) { CompositionLocalProvider(LocalLayoutDirection provides contentDir) { req.anchorContent() } }
+                if (req.anchorFill) {
+                    // زر كامل: المحتوى يملأ حدود الزر بالضبط (نفس تخطيط الزر الحقيقي، فما فيه أي قفزة عند التسليم)
+                    Box(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(LocalLayoutDirection provides contentDir) { req.anchorContent() }
+                    }
+                } else {
+                    // النص يلصق بنفس الطرف اللي يلصق فيه نص الصف الحقيقي (الطرف الأخير من الصف: يسار في RTL)، مو بالوسط.
+                    // قبل كان بالوسط: لما يتغير الاختيار يتغير عرض النص (الاسم الأصلي / اسم مخصص) فيجلس النص بمكان غير مكان
+                    // النص الحقيقي، وعند تسليم الحركة للصف الحقيقي يقفز النص مرة يمين ومرة يسار. unbounded = عشان النص
+                    // الأعرض ما ينقص ولا ينكسر سطرين داخل مربع بعرض النص القديم. الـ 10.dp = نفس هامش الـ pill في geo.a.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .wrapContentWidth(
+                                if (contentDir == LayoutDirection.Rtl) Alignment.Start else Alignment.End,
+                                unbounded = true
+                            )
+                            .padding(horizontal = 10.dp)
+                    ) { CompositionLocalProvider(LocalLayoutDirection provides contentDir) { req.anchorContent() } }
+                }
             }
         }
 
@@ -1073,7 +1109,7 @@ private fun MorphOverlay(
                         style = Stroke(1.2.dp.toPx()),
                     )
                 }
-                pill?.takeIf { fr.pillShape }?.let { p -> rim(p, min(p[2] - p[0], p[3] - p[1]) / 2f, fr.pillAlpha * rimV * pillFade) }
+                pill?.takeIf { fr.pillShape && !solidAnchor }?.let { p -> rim(p, min(p[2] - p[0], p[3] - p[1]) / 2f, fr.pillAlpha * rimV * pillFade) }
                 body?.let { b -> rim(b, bodyR, rimV * (1f - glassK)) }
             }
         }

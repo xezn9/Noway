@@ -230,8 +230,8 @@ fun DoneCloseButton(
     onDoneColor: Color,
     onCloseColor: Color,
     modifier: Modifier = Modifier,
-    label: String = "تم",
-    closeDescription: String = "إغلاق",
+    label: String = tr("تم", "Done"),
+    closeDescription: String = tr("إغلاق", "Close"),
     onAction: () -> Unit
 ) {
     val player = remember { DcPlayer(if (done) RestEdit else RestCheck) }

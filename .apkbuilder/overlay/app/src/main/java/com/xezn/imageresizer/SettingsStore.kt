@@ -81,8 +81,13 @@ class SettingsStore(context: Context) {
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
+    /** لغة التطبيق (العربية افتراضياً). تغييرها يقلب اتجاه الواجهة RTL <-> LTR. */
+    var language by mutableStateOf(AppLang.fromCode(prefs.getString("language", AppLang.Ar.code)))
+        private set
 
     init {
+        // اللغة المحفوظة تنطبق قبل أول رسم للواجهة
+        Lang.current = language
         // التحديث من النسخة القديمة (6 أيقونات): لو المحفوظ كان خارج الخمس الجديدات، فعّل أقرب أيقونة صالحة
         // عشان ما يختفي التطبيق من الشاشة الرئيسية.
         if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) updateIcon(iconIndex)
@@ -106,6 +111,12 @@ class SettingsStore(context: Context) {
         private set
     var iridescence by mutableFloatStateOf(prefs.getFloat("iridescence", 0.35f))
         private set
+
+    fun updateLanguage(value: AppLang) {
+        language = value
+        Lang.current = value
+        prefs.edit().putString("language", value.code).apply()
+    }
 
     fun updateFormat(value: String) {
         format = value

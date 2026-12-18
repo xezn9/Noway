@@ -44,7 +44,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xezn.imageresizer.anim.LiquidMenuRequest
@@ -112,8 +114,14 @@ fun IosIcon(icon: Int, bg: Color) {
 
 @Composable
 fun IosChevron(ui: UiCtx, upDown: Boolean = false) {
+    // السهم الجانبي يشير لجهة "الأمام": يسار في RTL (العربية)، ويمين في LTR (الإنجليزية)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     SfIcon(
-        if (upDown) "chevron.up.chevron.down" else "chevron.left",
+        when {
+            upDown -> "chevron.up.chevron.down"
+            rtl -> "chevron.left"
+            else -> "chevron.right"
+        },
         contentDescription = null,
         tint = ui.subText.copy(alpha = 0.75f),
         size = if (upDown) 18.dp else 16.dp

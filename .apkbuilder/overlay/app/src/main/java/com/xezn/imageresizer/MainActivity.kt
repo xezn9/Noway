@@ -116,7 +116,7 @@ fun App(settings: SettingsStore) {
 
     MaterialTheme(colorScheme = colorScheme) {
         CompositionLocalProvider(
-            LocalLayoutDirection provides LayoutDirection.Rtl,
+            LocalLayoutDirection provides Lang.direction,
             LocalGallery provides gallery,
             LocalFileBrowser provides fileBrowser,
             LocalContact provides contact,
@@ -127,12 +127,12 @@ fun App(settings: SettingsStore) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
             val uiForContent = UiCtx(backdropBg, dark, accent, glasmioBg)
             // أيقونات الشريط من مكتبة الأيقونات (SF Symbols)
-            val tabs = remember {
+            val tabs = remember(Lang.current) {
                 listOf(
-                    GlasmioTabItem(0, "الأبعاد", SfSymbol.Resize),
-                    GlasmioTabItem(1, "الحجم", SfSymbol.Document),
-                    GlasmioTabItem(2, "الصيغة", SfSymbol.DocRichtext),
-                    GlasmioTabItem(3, "الإعدادات", SfSymbol.SliderHorizontal3)
+                    GlasmioTabItem(0, tr("الأبعاد", "Dimensions"), SfSymbol.Resize),
+                    GlasmioTabItem(1, tr("الحجم", "Size"), SfSymbol.Document),
+                    GlasmioTabItem(2, tr("الصيغة", "Format"), SfSymbol.DocRichtext),
+                    GlasmioTabItem(3, tr("الإعدادات", "Settings"), SfSymbol.SliderHorizontal3)
                 )
             }
 
