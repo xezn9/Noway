@@ -75,16 +75,19 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -176,6 +179,14 @@ private const val STAGGER_MS = 26
 /**
  * Port of SplitTitle.java: a big title that enters letter by letter. Each line is a "window"
  * and the letters rise from under it, rotating a little, one after another.
+ *
+ * Arabic-safe: the letters are NOT measured one by one (that would draw every letter in its
+ * isolated form and break the joining). The whole text is laid out once, and each letter is the
+ * same full layout clipped to that letter's box, then moved / rotated. So the shaping stays right
+ * and the finished title is identical to a normal Text.
+ *
+ * @param letterSpacing keep 0.sp for Arabic (a negative spacing breaks the joining)
+ * @param textAlign Center for a centered title; Unspecified follows the layout direction (RTL = right)
  */
 @Composable
 fun SplitTitle(
@@ -183,15 +194,19 @@ fun SplitTitle(
     delayMs: Int,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 40.sp,
-    color: Color = Color.White
+    color: Color = Color.White,
+    letterSpacing: TextUnit = (-0.025f).em,
+    textAlign: TextAlign = TextAlign.Unspecified
 ) {
     val measurer = rememberTextMeasurer()
-    val style = remember(fontSize, color) {
+    val dir = LocalLayoutDirection.current
+    val style = remember(fontSize, color, letterSpacing, textAlign) {
         TextStyle(
             color = color,
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.025f).em
+            letterSpacing = letterSpacing,
+            textAlign = textAlign
         )
     }
     val total = CHAR_MS + STAGGER_MS * text.length
@@ -205,10 +220,13 @@ fun SplitTitle(
 
     BoxWithConstraints(modifier) {
         val maxW = constraints.maxWidth
-        val layout = remember(text, maxW, style) {
-            measurer.measure(text, style, constraints = Constraints(maxWidth = maxW))
+        val layout = remember(text, maxW, style, dir) {
+            measurer.measure(
+                text, style,
+                constraints = Constraints(maxWidth = maxW),
+                layoutDirection = dir
+            )
         }
-        val glyphs = remember(text, style) { text.map { measurer.measure(it.toString(), style) } }
         val hDp = with(LocalDensity.current) { layout.size.height.toDp() }
 
         Canvas(Modifier.fillMaxWidth().height(hDp)) {
@@ -235,12 +253,12 @@ fun SplitTitle(
                         val e = EXPO_OUT.transform(p)
                         val box = layout.getBoundingBox(i)
                         val dy = (1f - e) * lineH
-                        rotate(14f * (1f - e), pivot = Offset(box.center.x, box.bottom + dy)) {
-                            drawText(
-                                glyphs[i],
-                                topLeft = Offset(box.left, box.top + dy),
-                                alpha = minOf(1f, p * 2.5f)
-                            )
+                        withTransform({
+                            translate(0f, dy)
+                            rotate(14f * (1f - e), pivot = Offset(box.center.x, box.bottom))
+                            clipRect(box.left, box.top, box.right, box.bottom)
+                        }) {
+                            drawText(layout, alpha = minOf(1f, p * 2.5f))
                         }
                     }
                 }

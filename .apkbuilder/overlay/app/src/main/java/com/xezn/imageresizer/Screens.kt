@@ -115,6 +115,8 @@ import java.io.File
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.FadeIn
 import com.xezn.imageresizer.anim.POWER4_OUT
+import com.xezn.imageresizer.anim.Reveal
+import com.xezn.imageresizer.anim.SplitTitle
 import com.xezn.imageresizer.anim.blurEffect
 import com.xezn.imageresizer.anim.seg
 import com.xezn.imageresizer.liquid.LiveBackgroundLayer
@@ -186,12 +188,24 @@ private fun ScreenColumn(
     )
 }
 
-/** العنوان الكبير مثل iOS */
+/**
+ * العنوان الكبير: حروفه تطلع حرف حرف (SplitTitle من HyperSpringAnimations.kt)،
+ * والوصف تحته يطلع بعده بشوي. يحجز مكانه بالـ Cascade مثل باقي عناصر الصفحة.
+ */
 @Composable
-private fun Title(ui: UiCtx, title: String, subtitle: String, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = ui.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = ui.subText, fontSize = 14.sp)
+private fun Title(ui: UiCtx, c: Cascade, title: String, subtitle: String) {
+    val d = remember { c.take() }
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SplitTitle(
+            text = title,
+            delayMs = d,
+            fontSize = 34.sp,
+            color = ui.text,
+            letterSpacing = 0.sp      // العربي: أي تباعد يكسر اتصال الحروف
+        )
+        Reveal(d + 220, dy = 12.dp) {
+            Text(subtitle, color = ui.subText, fontSize = 14.sp)
+        }
     }
 }
 
@@ -607,7 +621,7 @@ fun ResizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
 
         ScreenColumn(revealBase, scroll) { c ->
-            Title(ui, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً", Modifier.rise(c))
+            Title(ui, c, "الأبعاد", "اختر صورة وحدّد الطول والعرض وشاهد النتيجة فوراً")
 
             // منصّة المخطط: الإطار يتمدد حياً مع خطوط القياس (ونفسها زر اختيار/تغيير الصورة)
             Box(Modifier.fillMaxWidth().rise(c)) {
@@ -790,7 +804,7 @@ fun SizeScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
 
         ScreenColumn(revealBase, scroll) { c ->
-            Title(ui, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت", Modifier.rise(c))
+            Title(ui, c, "الحجم", "اختر صورة وحدّد الحجم المطلوب بالكيلوبايت أو الميجابايت")
 
             // شريط الملف (نفسه زر اختيار/تغيير الصورة)
             Box(Modifier.fillMaxWidth().rise(c)) {
@@ -1246,7 +1260,7 @@ fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
 
         ScreenColumn(revealBase, scroll) { c ->
-            Title(ui, "الصيغة", "اختر صورة وحوّلها إلى PNG أو JPG أو WebP", Modifier.rise(c))
+            Title(ui, c, "الصيغة", "اختر صورة وحوّلها إلى PNG أو JPG أو WebP")
 
             Box(Modifier.fillMaxWidth().rise(c)) {
                 FormatHero(ui, current, fmt, newW, newH, busy || converting) { openPicker() }
@@ -1461,7 +1475,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
     ScreenColumn(revealBase, scroll, NoFling) { c ->
-        SettingsHeader(ui, ctx, settings, Modifier.rise(c))
+        SettingsHeader(ui, ctx, settings, c)
         ThemeHero(ui, settings, Modifier.rise(c)) { studio?.open(it) }
         Column(
             Modifier.fillMaxWidth().rise(c),
@@ -1599,25 +1613,38 @@ private fun onColor(c: Color): Color =
     if (0.299f * c.red + 0.587f * c.green + 0.114f * c.blue > 0.65f) Color(0xFF101828) else Color.White
 
 @Composable
-private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, modifier: Modifier) {
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AppIconThumb(
-            ctx, settings.iconIndex,
-            Modifier
-                .size(84.dp)
-                .onGloballyPositioned {
-                    val top = it.positionInWindow()
-                    CameraDrop.rest = Offset(
-                        top.x + it.size.width / 2f,
-                        top.y + it.size.height / 2f + (CameraDrop.scroll?.value ?: 0)
-                    )
-                }
-                .graphicsLayer { alpha = if (CameraDrop.progress() > 0f) 0f else 1f }
-                .clip(RoundedCornerShape(24.dp))
-        )
+private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, c: Cascade) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // الأيقونة تطلع بالـ Cascade (الـ Box هو اللي يتحرك، فموضع قطرة الكاميرا يضل صح)
+        Box(Modifier.rise(c)) {
+            AppIconThumb(
+                ctx, settings.iconIndex,
+                Modifier
+                    .size(84.dp)
+                    .onGloballyPositioned {
+                        val top = it.positionInWindow()
+                        CameraDrop.rest = Offset(
+                            top.x + it.size.width / 2f,
+                            top.y + it.size.height / 2f + (CameraDrop.scroll?.value ?: 0)
+                        )
+                    }
+                    .graphicsLayer { alpha = if (CameraDrop.progress() > 0f) 0f else 1f }
+                    .clip(RoundedCornerShape(24.dp))
+            )
+        }
         Spacer(Modifier.height(10.dp))
-        Text("الإعدادات", color = ui.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
+        val d = remember { c.take() }
+        SplitTitle(
+            text = "الإعدادات",
+            delayMs = d,
+            fontSize = 28.sp,
+            color = ui.text,
+            letterSpacing = 0.sp,
+            textAlign = TextAlign.Center
+        )
+        Reveal(d + 220, dy = 12.dp) {
+            Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
+        }
     }
 }
 
