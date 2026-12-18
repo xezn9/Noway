@@ -17,6 +17,13 @@ import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur as backdropBlur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.shapes.Capsule
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,7 +87,7 @@ private fun smooth(from: Float, to: Float, x: Float): Float {
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 @Composable
-fun CameraDropOverlay(accent: Color, iconIndex: Int) {
+fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     val view = LocalView.current
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -138,6 +145,9 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
     val thin = maxOf(sq * 0.55f, (over * 3f).coerceAtMost(0.35f))
     val neck = 1f - thin                             // 1 = سمك كامل .. أقل = رقبة أرفع
     val lobeR = dr * (1f - 0.05f * sq) * (1f - 0.05f * pj)
+    // تحويل الجزيرة من قطرة زرقاء لزجاج Liquid Glass: الزجاج يظهر أول ما تبدأ تتشكل الجزيرة، والأزرق يختفي وراه
+    val glassA = smooth(0.05f, 0.55f, iv)
+    val gooA = 1f - smooth(0.25f, 0.8f, iv)
 
     val rest = CameraDrop.rest
     val scrolled = CameraDrop.scroll?.value ?: 0
@@ -179,8 +189,9 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
     }
 
     // طبقة وحدة: الصورة تنرسم SrcAtop فما يطلع منها أي طرف خارج شكل القطرة
+    Box(Modifier.fillMaxWidth().height(320.dp)) {
     Box(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo }) {
+        Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo; alpha = gooA }) {
             drawCircle(dropColor, dr * mix(0.3f, 1f, appear) * neck, Offset(camX, dropY), alpha = if (appear > 0f) 1f else 0f)
             // جسم الأيقونة الذايب: يصغر مع رقبة التمطط حتى ما يمنعها ترق، ويبقى مركزه ثابت
             val sd = side * neck
@@ -290,5 +301,30 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
                     }
             )
         }
+    }
+    // الجزيرة الزجاجية (Liquid Glass): شفافة، ضبابية بسيطة، وانكسار قوي عند الحواف. تعرض الي يمر تحتها (مثل كلمة Settings) منكسر
+    if (glassA > 0.01f && iv > 0.01f) {
+        val gw = 2f * (sep + lobeR)
+        val gh = 2f * lobeR
+        val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.06f)))
+        Box(
+            Modifier
+                .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
+                .absoluteOffset { IntOffset((camX - gw / 2f).roundToInt(), (dropY - lobeR).roundToInt()) }
+                .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
+                .graphicsLayer { alpha = glassA }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { Capsule() },
+                    effects = {
+                        vibrancy()
+                        backdropBlur(2.5f.dp.toPx())
+                        lens(minOf(12.dp.toPx(), gh * 0.42f), minOf(26.dp.toPx(), gh * 0.9f))
+                    },
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = 0.07f)) }
+                )
+                .border(0.8.dp, rim, androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
+        )
+    }
     }
 }
