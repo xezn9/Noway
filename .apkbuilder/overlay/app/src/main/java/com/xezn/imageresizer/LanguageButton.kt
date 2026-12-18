@@ -36,7 +36,7 @@ import com.xezn.imageresizer.anim.LocalLiquidMenu
 
 /**
  * زر "اللغة" (منفصل عن بطاقة الإعدادات). الضغط عليه يحوّل الزر نفسه لقائمة بانيميشن LiquidMenuMorph
- * (نفس انيميشن باقي القوائم): الزر يتحول لقطرة ثم يتمدد لقائمة فيها العربية والإنجليزية، وعند الإغلاق
+ * (نفس انيميشن باقي القوائم): الزر يتحول لقطرة ثم يتمدد لقائمة فيها النظام والعربية والإنجليزية، وعند الإغلاق
  * ترجع القائمة وتذوب داخل الزر.
  *
  * تبديل اللغة يقلب اتجاه الواجهة كله (RTL <-> LTR). عشان ما يبين أي شي مكسور بنص الحركة:
@@ -52,8 +52,9 @@ fun LanguageButton(ui: UiCtx, settings: SettingsStore, modifier: Modifier = Modi
     val key = remember { Any() }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     // اللغة المختارة من القائمة وتنتظر لين يخلص إغلاق القائمة
-    var pending by remember { mutableStateOf<AppLang?>(null) }
-    val langs = remember { AppLang.values().toList() }
+    var pending by remember { mutableStateOf<LangMode?>(null) }
+    // "النظام" أول خيار (الافتراضي)، بعده العربية والإنجليزية
+    val langs = remember { LangMode.values().toList() }
     val curUi by rememberUpdatedState(ui)
 
     // نفس المحتوى بالضبط يُرسم بالزر الحقيقي وبالـ overlay (اللي يتحرك وقت الانيميشن)، فما فيه قفزة عند التسليم
@@ -66,7 +67,7 @@ fun LanguageButton(ui: UiCtx, settings: SettingsStore, modifier: Modifier = Modi
             Spacer(Modifier.width(12.dp))
             Text(tr("اللغة", "Language"), color = curUi.text, fontSize = 17.sp, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            Text(settings.language.nativeName, color = curUi.subText, fontSize = 17.sp, maxLines = 1)
+            Text(settings.languageMode.label(), color = curUi.subText, fontSize = 17.sp, maxLines = 1)
             Spacer(Modifier.width(6.dp))
             IosChevron(curUi, upDown = true)
         }
@@ -81,12 +82,17 @@ fun LanguageButton(ui: UiCtx, settings: SettingsStore, modifier: Modifier = Modi
         val target = pending ?: return@LaunchedEffect
         if (!idle) return@LaunchedEffect
         pending = null
-        if (target == settings.language) return@LaunchedEffect
+        if (target == settings.languageMode) return@LaunchedEffect
+        // لو اللغة الفعلية ما تتغير (مثلاً النظام والهاتف عربي، واختار العربية) ما نحتاج انيميشن القلب
+        if (target.resolve() == settings.language) {
+            settings.updateLanguageMode(target)
+            return@LaunchedEffect
+        }
         val window = ctx.findActivity()?.window
         if (reveal != null && window != null) {
-            reveal.start(window, curUi.dark) { settings.updateLanguage(target) }
+            reveal.start(window, curUi.dark) { settings.updateLanguageMode(target) }
         } else {
-            settings.updateLanguage(target)
+            settings.updateLanguageMode(target)
         }
     }
 
@@ -106,8 +112,8 @@ fun LanguageButton(ui: UiCtx, settings: SettingsStore, modifier: Modifier = Modi
                         LiquidMenuRequest(
                             key = key,
                             anchor = b,
-                            options = { langs.map { it.nativeName } },
-                            selected = { langs.indexOf(settings.language) },
+                            options = { langs.map { it.label() } },
+                            selected = { langs.indexOf(settings.languageMode) },
                             onSelect = { pending = langs[it] },
                             anchorContent = body,
                             anchorFill = true,

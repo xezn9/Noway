@@ -67,8 +67,16 @@ class MainActivity : ComponentActivity() {
         KvFrames.start(applicationContext)
         // تنزيل صور الأيقونات الخمس (مرة وحدة) لمعاينتها في الإعدادات
         IconArt.start(applicationContext)
-        val settings = SettingsStore(this)
+        val settings = SettingsStore(this).also { appSettings = it }
         setContent { App(settings) }
+    }
+
+    private var appSettings: SettingsStore? = null
+
+    override fun onResume() {
+        super.onResume()
+        // لو لغة التطبيق على "النظام" وغيّر المستخدم لغة الهاتف، التطبيق يتبعها لما يرجع له
+        appSettings?.refreshSystemLanguage()
     }
 }
 

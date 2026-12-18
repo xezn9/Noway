@@ -81,8 +81,14 @@ class SettingsStore(context: Context) {
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
-    /** لغة التطبيق (العربية افتراضياً). تغييرها يقلب اتجاه الواجهة RTL <-> LTR. */
-    var language by mutableStateOf(AppLang.fromCode(prefs.getString("language", AppLang.Ar.code)))
+    /**
+     * خيار اللغة: النظام (افتراضي، ياخذ لغة الهاتف) أو العربية أو الإنجليزية.
+     * لو المستخدم كان مختار لغة قبل (المفتاح القديم "language") يبقى اختياره كما هو.
+     */
+    var languageMode by mutableStateOf(LangMode.fromCode(prefs.getString("language_mode", null) ?: prefs.getString("language", null)))
+        private set
+    /** اللغة الفعلية الحالية (ناتجة من [languageMode]). تغييرها يقلب اتجاه الواجهة RTL <-> LTR. */
+    var language by mutableStateOf(languageMode.resolve())
         private set
 
     init {
@@ -112,10 +118,22 @@ class SettingsStore(context: Context) {
     var iridescence by mutableFloatStateOf(prefs.getFloat("iridescence", 0.35f))
         private set
 
-    fun updateLanguage(value: AppLang) {
-        language = value
-        Lang.current = value
-        prefs.edit().putString("language", value.code).apply()
+    fun updateLanguageMode(value: LangMode) {
+        languageMode = value
+        val resolved = value.resolve()
+        language = resolved
+        Lang.current = resolved
+        prefs.edit().putString("language_mode", value.code).apply()
+    }
+
+    /** يُستدعى لما يرجع التطبيق للواجهة: لو الخيار "النظام" وتغيّرت لغة الهاتف، يتبعها مباشرة. */
+    fun refreshSystemLanguage() {
+        if (languageMode != LangMode.System) return
+        val resolved = systemAppLang()
+        if (resolved != language) {
+            language = resolved
+            Lang.current = resolved
+        }
     }
 
     fun updateFormat(value: String) {

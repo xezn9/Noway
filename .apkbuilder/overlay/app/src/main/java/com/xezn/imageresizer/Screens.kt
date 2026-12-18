@@ -1554,7 +1554,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             IosMenuRow(
                 ui = ui,
                 title = tr("مكان الحفظ", "Save location"),
-                options = listOf(tr("مجلد التنزيلات", "Downloads folder"), tr("مجلد مخصص", "Custom folder")),
+                options = listOf(tr("مجلد التنزيلات", "Downloads"), tr("مجلد مخصص", "Custom folder")),
                 selected = if (settings.useCustomFolder) 1 else 0,
                 onSelect = { settings.updateUseCustomFolder(it == 1) },
                 icon = R.drawable.ic_row_folder,
