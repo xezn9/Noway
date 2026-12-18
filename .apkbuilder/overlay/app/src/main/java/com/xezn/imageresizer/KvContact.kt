@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.xezn.imageresizer
 
 import io.github.neoruaa.glasmio.icons.SfIcon
