@@ -251,7 +251,7 @@ fun App(settings: SettingsStore) {
 
                 // قطرة الكاميرا بالإعدادات (فوق التغبيش)
                 if (tab == 3 && themeStudio.progress.value == 0f) {
-                    CameraDropOverlay(accent, settings.iconIndex, glasmioBackdrop, dark)
+                    CameraDropOverlay(accent, settings.iconIndex, backdropAll)
                 }
 
                 val barDark = dark
