@@ -187,6 +187,7 @@ private const val STAGGER_MS = 26
  *
  * @param letterSpacing keep 0.sp for Arabic (a negative spacing breaks the joining)
  * @param textAlign Center for a centered title; Unspecified follows the layout direction (RTL = right)
+ * @param charMs how long one letter takes to arrive; [staggerMs] is the gap between letters
  */
 @Composable
 fun SplitTitle(
@@ -196,7 +197,9 @@ fun SplitTitle(
     fontSize: TextUnit = 40.sp,
     color: Color = Color.White,
     letterSpacing: TextUnit = (-0.025f).em,
-    textAlign: TextAlign = TextAlign.Unspecified
+    textAlign: TextAlign = TextAlign.Unspecified,
+    charMs: Int = CHAR_MS,
+    staggerMs: Int = STAGGER_MS
 ) {
     val measurer = rememberTextMeasurer()
     val dir = LocalLayoutDirection.current
@@ -209,9 +212,9 @@ fun SplitTitle(
             textAlign = textAlign
         )
     }
-    val total = CHAR_MS + STAGGER_MS * text.length
+    val total = charMs + staggerMs * text.length
     val t = remember { Animatable(-1f) }
-    LaunchedEffect(text) {
+    LaunchedEffect(text, total) {
         t.snapTo(-1f)
         delay(delayMs.toLong())
         t.snapTo(0f)
@@ -232,8 +235,15 @@ fun SplitTitle(
         Canvas(Modifier.fillMaxWidth().height(hDp)) {
             val tt = t.value
             if (tt < 0f) return@Canvas                       // letters not out yet
-            if (tt >= total + STAGGER_MS * layout.lineCount) {
-                drawText(layout)                              // all arrived: whole title at once
+            // The layout is only as wide as the text, so place it ourselves: centered, or at the
+            // start edge (right side for RTL), like a normal Text would be.
+            val offX = when {
+                textAlign == TextAlign.Center -> (size.width - layout.size.width) / 2f
+                dir == LayoutDirection.Rtl -> size.width - layout.size.width
+                else -> 0f
+            }
+            if (tt >= total + staggerMs * layout.lineCount) {
+                drawText(layout, topLeft = Offset(offX, 0f))  // all arrived: whole title at once
                 return@Canvas
             }
             var k = 0                                         // letter number in the whole title
@@ -248,13 +258,13 @@ fun SplitTitle(
                         val kk = k++
                         val ch = text[i]
                         if (ch == ' ' || ch == '\n') continue
-                        val p = ((tt - kk * STAGGER_MS) / CHAR_MS).coerceIn(0f, 1f)
+                        val p = ((tt - kk * staggerMs) / charMs).coerceIn(0f, 1f)
                         if (p <= 0f) continue
                         val e = EXPO_OUT.transform(p)
                         val box = layout.getBoundingBox(i)
                         val dy = (1f - e) * lineH
                         withTransform({
-                            translate(0f, dy)
+                            translate(offX, dy)
                             rotate(14f * (1f - e), pivot = Offset(box.center.x, box.bottom))
                             clipRect(box.left, box.top, box.right, box.bottom)
                         }) {

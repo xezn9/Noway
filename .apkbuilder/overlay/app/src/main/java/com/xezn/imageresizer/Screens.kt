@@ -188,6 +188,11 @@ private fun ScreenColumn(
     )
 }
 
+/** الموجة تحتاج وقت توصل لفوق، فالعنوان يبدأ بعدها بشوي عشان تنشاف حركته (ms) */
+private const val TITLE_WAIT = 320
+private const val TITLE_CHAR_MS = 1000
+private const val TITLE_STAGGER_MS = 48
+
 /**
  * العنوان الكبير: حروفه تطلع حرف حرف (SplitTitle من HyperSpringAnimations.kt)،
  * والوصف تحته يطلع بعده بشوي. يحجز مكانه بالـ Cascade مثل باقي عناصر الصفحة.
@@ -198,12 +203,14 @@ private fun Title(ui: UiCtx, c: Cascade, title: String, subtitle: String) {
     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SplitTitle(
             text = title,
-            delayMs = d,
+            delayMs = d + TITLE_WAIT,
             fontSize = 34.sp,
             color = ui.text,
-            letterSpacing = 0.sp      // العربي: أي تباعد يكسر اتصال الحروف
+            letterSpacing = 0.sp,     // العربي: أي تباعد يكسر اتصال الحروف
+            charMs = TITLE_CHAR_MS,
+            staggerMs = TITLE_STAGGER_MS
         )
-        Reveal(d + 220, dy = 12.dp) {
+        Reveal(d + TITLE_WAIT + 450, dy = 12.dp) {
             Text(subtitle, color = ui.subText, fontSize = 14.sp)
         }
     }
@@ -1636,13 +1643,15 @@ private fun SettingsHeader(ui: UiCtx, ctx: Context, settings: SettingsStore, c: 
         val d = remember { c.take() }
         SplitTitle(
             text = "الإعدادات",
-            delayMs = d,
+            delayMs = d + TITLE_WAIT,
             fontSize = 28.sp,
             color = ui.text,
             letterSpacing = 0.sp,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            charMs = TITLE_CHAR_MS,
+            staggerMs = TITLE_STAGGER_MS
         )
-        Reveal(d + 220, dy = 12.dp) {
+        Reveal(d + TITLE_WAIT + 450, dy = 12.dp) {
             Text("خصّص التطبيق كما تريد", color = ui.subText, fontSize = 14.sp)
         }
     }
