@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
@@ -192,7 +193,7 @@ fun Segmented(
  */
 @Composable
 fun TopProgressiveBlur(backdrop: Backdrop, modifier: Modifier = Modifier) {
-    val height = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 40.dp
+    val height = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 40.dp
     Box(modifier.fillMaxWidth().height(height)) {
         BlurFadeLayer(backdrop, blurDp = 20f, solidUntil = 0.10f, fadeEnd = 0.65f)
         BlurFadeLayer(backdrop, blurDp = 7f, solidUntil = 0.30f, fadeEnd = 1f)
