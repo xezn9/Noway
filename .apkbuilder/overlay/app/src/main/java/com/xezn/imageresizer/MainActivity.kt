@@ -185,6 +185,7 @@ fun App(settings: SettingsStore) {
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .islandWave()   // موجة الجزيرة (الضغط على الجزيرة بالإعدادات): تنحني فيها الصفحة كلها
                         .nestedScroll(barConnection)
                         .layerBackdrop(backdropAll)
                         .glassBackdropSource(glasmioBackdrop)
