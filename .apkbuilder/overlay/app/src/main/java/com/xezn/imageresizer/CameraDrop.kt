@@ -65,13 +65,12 @@ object CameraDrop {
 /* الجزيرة (Dynamic Island): لما تندمج الأيقونة بالقطرة وتوصل لنهايتها، القطرة تتمطط لزجاً (مثل قطرة ماء تنقسم وتلتحم)
    وتستقر حبة حول الكاميرا. الضغط عليها يطلق موجة زجاجية (IslandWave) تطلع منها بدون أي حلقات ملونة، وفي مهلة بين الضغطات. */
 private const val DROP_SCALE = 0.78f        // تصغير القطرة/الجزيرة عن الحجم الأصلي
-private const val TOP_GAP_DP = 5f           // أقل مسافة بين الجزيرة وحافة الشاشة العليا
+private const val TOP_GAP_DP = 1f           // أقل مسافة بين الجزيرة وحافة الشاشة العليا (صغيرة حتى تنطبق على الكاميرا)
 private const val TAP_REACH_DP = 8f         // الجزيرة تنزل شوي حتى يطلع جزء منها تحت شريط الحالة (النظام ياخذ اللمس داخل شريط الحالة)
-private const val MAX_SHIFT_DP = 10f        // أقصى نزول للجزيرة عن مكان الكاميرا
 private const val HIT_EXTRA_DP = 14f        // منطقة ضغط إضافية تحت الجزيرة
 private const val ISLAND_W_RATIO = 3.3f     // عرض الجزيرة = قطرها × هذا الرقم
-private const val WAVE_MS = 1300            // مدة الموجة
-private const val TAP_COOLDOWN_MS = 1500L   // المهلة بين ضغطة وضغطة (أطول من الموجة شوي)
+private const val WAVE_MS = 1900            // مدة الموجة (أبطأ)
+private const val TAP_COOLDOWN_MS = 2100L   // المهلة بين ضغطة وضغطة (أطول من الموجة شوي)
 
 private fun smooth(from: Float, to: Float, x: Float): Float {
     val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -108,8 +107,8 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
     val dr = camR * DROP_SCALE
     val sbBottom = (insets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0).toFloat()
     val natural = maxOf(camY, dr + with(density) { TOP_GAP_DP.dp.toPx() })
-    val need = sbBottom + with(density) { TAP_REACH_DP.dp.toPx() } - (natural + dr)
-    val dropY = if (sbBottom > 0f) natural + need.coerceIn(0f, with(density) { MAX_SHIFT_DP.dp.toPx() }) else natural
+    // الجزيرة تنطبق على مكان الكاميرا الأمامية بالضبط (بدون نزول)
+    val dropY = natural
     SideEffect { CameraDrop.cameraY = dropY }
 
     val scope = rememberCoroutineScope()
@@ -260,7 +259,9 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
         if (iv > 0.9f) {
             val hitW = pillW
             val hitTop = dropY - dr
-            val hitH = 2f * dr + with(density) { HIT_EXTRA_DP.dp.toPx() }
+            // منطقة الضغط تمتد لتحت شريط الحالة (النظام ياخذ اللمس داخله) حتى تبقى الجزيرة تنضغط وهي فوق
+            val hitBottom = maxOf(dropY + dr + with(density) { HIT_EXTRA_DP.dp.toPx() }, sbBottom + with(density) { TAP_REACH_DP.dp.toPx() })
+            val hitH = hitBottom - hitTop
             Box(
                 Modifier
                     .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)

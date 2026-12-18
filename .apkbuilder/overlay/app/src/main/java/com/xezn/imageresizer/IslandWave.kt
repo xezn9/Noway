@@ -59,7 +59,7 @@ half4 main(float2 p) {
   }
   if (disp <= 0.0) return content.eval(p);
   half4 c = content.eval(p - (d / dist) * disp);
-  float shine = 0.14 * k * k * k;
+  float shine = 0.22 * k * k * k;
   c.rgb = min(c.rgb + half3(shine) * c.a, c.aaa);
   return c;
 }
@@ -82,12 +82,12 @@ fun Modifier.islandWave(): Modifier {
         val maxR = hypot(max(c.x, w - c.x), max(c.y, h - c.y)) + 60.dp.toPx()
         val startR = IslandWave.startR
         val r = startR + (maxR - startR) * t
-        val force = 1f - t * t * t            // قوية أغلب الطريق وتهدأ بالنهاية
+        val force = 1f - t * t * t * t        // قوية أغلب الطريق وتهدأ بالنهاية
         shader.setFloatUniform("center", c.x, c.y)
         shader.setFloatUniform("radius", r)
-        shader.setFloatUniform("width", 36.dp.toPx())
-        shader.setFloatUniform("reach", 46.dp.toPx())
-        shader.setFloatUniform("amount", 20.dp.toPx() * force)
+        shader.setFloatUniform("width", 52.dp.toPx())
+        shader.setFloatUniform("reach", 66.dp.toPx())
+        shader.setFloatUniform("amount", 36.dp.toPx() * force)
         renderEffect = android.graphics.RenderEffect
             .createRuntimeShaderEffect(shader, "content")
             .asComposeRenderEffect()
