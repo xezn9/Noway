@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -164,8 +165,13 @@ fun IosRow(
             IosIcon(icon, iconBg)
             Spacer(Modifier.width(12.dp))
         }
-        Text(title, color = ui.text, fontSize = 17.sp)
-        if (!fillTrailing) Spacer(Modifier.weight(1f))
+        // العنوان ياخذ المتبقي ويقص بـ … لو ضاق المكان، والقيمة (trailing) تنقاس أول وتبقى سطر واحد (ما تنكسر)
+        Text(
+            title, color = ui.text, fontSize = 17.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = if (fillTrailing) Modifier else Modifier.weight(1f)
+        )
+        if (!fillTrailing) Spacer(Modifier.width(8.dp))
         trailing()
     }
 }
@@ -182,7 +188,7 @@ fun IosValueRow(
 ) {
     IosRow(ui, title, icon = icon, iconBg = iconBg, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (value.isNotEmpty()) Text(value, color = ui.subText, fontSize = 17.sp)
+            if (value.isNotEmpty()) Text(value, color = ui.subText, fontSize = 17.sp, maxLines = 1, softWrap = false)
             IosChevron(ui)
         }
     }
@@ -213,7 +219,7 @@ fun IosMenuRow(
     // نفس مظهر النص بالضبط: يُستخدم في الصف وفي الـ overlay
     val anchorContent: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(curOptions.getOrElse(curSelected) { "" }, color = ui.subText, fontSize = 17.sp)
+            Text(curOptions.getOrElse(curSelected) { "" }, color = ui.subText, fontSize = 17.sp, maxLines = 1, softWrap = false)
             IosChevron(ui, upDown = true)
         }
     }

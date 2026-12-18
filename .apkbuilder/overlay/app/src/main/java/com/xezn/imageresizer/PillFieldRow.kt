@@ -2,6 +2,11 @@ package com.xezn.imageresizer
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -115,6 +120,7 @@ fun IosPillFieldRow(
     val tint = remember { Animatable(if (startFull) 0f else 1f) }       // 0 = pill colour .. 1 = app colour
     val contentA = remember { Animatable(if (startFull) 1f else 0f) }   // the text inside the field
     val labelA = remember { Animatable(if (startFull) 1f else 0f) }     // icon + title of the row
+    val collapse = remember { Animatable(1f) }                          // 1 = الصف كامل .. 0 = مطوي (بعد ما تتحول الخانة لدائرة)
     var started by remember { mutableStateOf(false) }
     val onExitedNow by rememberUpdatedState(onExited)
 
@@ -123,6 +129,7 @@ fun IosPillFieldRow(
             started = true
             if (!animateFirst || !shown) return@LaunchedEffect   // the first show does not run unless the row was just created
         }
+        if (shown) collapse.snapTo(1f)
         coroutineScope {
             launch { wide.animateTo(if (shown) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = slowK(400f))) }
             launch {
@@ -142,7 +149,11 @@ fun IosPillFieldRow(
                 else labelA.animateTo(0f, tween(durationMillis = slowMs(40), delayMillis = slowMs(10), easing = LinearEasing))
             }
         }
-        if (!shown) onExitedNow()
+        if (!shown) {
+            // الدائرة تصغر والصف يطوي ارتفاعه بنعومة قبل ما ينحذف (بدل ما يختفي فجأة وتقفز الصفوف اللي تحته)
+            collapse.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+            onExitedNow()
+        }
     }
 
     val baseFill = ui.fieldBg
@@ -155,6 +166,12 @@ fun IosPillFieldRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .layout { m, c ->
+                val pl = m.measure(c)
+                layout(pl.width, (pl.height * collapse.value).roundToInt()) { pl.place(0, 0) }
+            }
+            .clipToBounds()
+            .graphicsLayer { alpha = collapse.value }
             .heightIn(min = 56.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -169,7 +186,7 @@ fun IosPillFieldRow(
         ) {
             IosIcon(icon, iconBg)
             Spacer(Modifier.width(12.dp))
-            Text(title, color = ui.text, fontSize = 17.sp)
+            Text(title, color = ui.text, fontSize = 17.sp, maxLines = 1, softWrap = false)
         }
 
         BoxWithConstraints(
@@ -226,7 +243,10 @@ fun IosPillFieldRow(
                                             placeholder,
                                             color = ui.subText.copy(alpha = 0.6f),
                                             fontSize = 17.sp,
-                                            textAlign = TextAlign.End
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip
                                         )
                                     }
                                     inner()

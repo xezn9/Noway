@@ -1538,7 +1538,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     title = tr("الاسم المخصص", "Custom name"),
                     value = settings.customName,
                     onChange = { settings.updateCustomName(it) },
-                    placeholder = tr("اكتب الاسم", "Enter a name"),
+                    placeholder = tr("اكتب الاسم", "Name"),
                     icon = R.drawable.ic_row_text,
                     iconBg = IosColors.Purple,
                     shown = settings.useCustomName,
