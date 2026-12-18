@@ -17,13 +17,12 @@ import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur as backdropBlur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
+import io.github.neoruaa.glasmio.core.glasmioColorScheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlassSurface
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +71,7 @@ object CameraDrop {
 /* الجزيرة (Dynamic Island): لما تندمج الأيقونة بالقطرة وتوصل لنهايتها، القطرة تتمطط لزجاً (مثل قطرة ماء تنقسم وتلتحم)
    وتستقر حبة حول الكاميرا. الضغط عليها يطلق موجة زجاجية (IslandWave) تطلع منها بدون أي حلقات ملونة، وفي مهلة بين الضغطات. */
 private const val DROP_SCALE = 0.78f        // تصغير القطرة/الجزيرة عن الحجم الأصلي
+private const val RAISE_DP = 2f            // رفع الجزيرة شوي حتى تنطبق على الكاميرا بالضبط
 private const val TOP_GAP_DP = 1f           // أقل مسافة بين الجزيرة وحافة الشاشة العليا (صغيرة حتى تنطبق على الكاميرا)
 private const val TAP_REACH_DP = 8f         // الجزيرة تنزل شوي حتى يطلع جزء منها تحت شريط الحالة (النظام ياخذ اللمس داخل شريط الحالة)
 private const val HIT_EXTRA_DP = 14f        // منطقة ضغط إضافية تحت الجزيرة
@@ -87,7 +87,7 @@ private fun smooth(from: Float, to: Float, x: Float): Float {
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 @Composable
-fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
+fun CameraDropOverlay(accent: Color, iconIndex: Int, glassBackdrop: io.github.neoruaa.glasmio.glass.render.Backdrop, dark: Boolean) {
     val view = LocalView.current
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -114,8 +114,8 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     val dr = camR * DROP_SCALE
     val sbBottom = (insets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0).toFloat()
     val natural = maxOf(camY, dr + with(density) { TOP_GAP_DP.dp.toPx() })
-    // الجزيرة تنطبق على مكان الكاميرا الأمامية بالضبط (بدون نزول)
-    val dropY = natural
+    // الجزيرة تنطبق على مكان الكاميرا الأمامية بالضبط (بدون نزول) ومرفوعة شوي، وما تطلع فوق حافة الشاشة
+    val dropY = maxOf(natural - with(density) { RAISE_DP.dp.toPx() }, dr)
     SideEffect { CameraDrop.cameraY = dropY }
 
     val scope = rememberCoroutineScope()
@@ -145,9 +145,6 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     val thin = maxOf(sq * 0.55f, (over * 3f).coerceAtMost(0.35f))
     val neck = 1f - thin                             // 1 = سمك كامل .. أقل = رقبة أرفع
     val lobeR = dr * (1f - 0.05f * sq) * (1f - 0.05f * pj)
-    // تحويل الجزيرة من قطرة زرقاء لزجاج Liquid Glass: الزجاج يظهر أول ما تبدأ تتشكل الجزيرة، والأزرق يختفي وراه
-    val glassA = smooth(0.05f, 0.55f, iv)
-    val gooA = 1f - smooth(0.25f, 0.8f, iv)
 
     val rest = CameraDrop.rest
     val scrolled = CameraDrop.scroll?.value ?: 0
@@ -189,7 +186,39 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
     }
 
     // طبقة وحدة: الصورة تنرسم SrcAtop فما يطلع منها أي طرف خارج شكل القطرة
-    Box(Modifier.fillMaxWidth().height(320.dp)) {
+    // التحويل لزجاج Liquid Glass يصير أثناء السحب: من تقرب الأيقونة للكاميرا يبدأ الأزرق يخف والزجاج يظهر،
+    // وبنهاية الاندماج تكون الجزيرة زجاج كامل (ويكمل التمطط بعدها)
+    val glassA = maxOf(smooth(0.3f, 0.95f, p), smooth(0.05f, 0.55f, iv))
+    val gooA = 1f - maxOf(smooth(0.5f, 1f, p), smooth(0.25f, 0.8f, iv))
+
+    Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
+    // الجزيرة الزجاجية: نفس مادة Glasmio الأصلية حقت الشريط السفلي (حواف وانكسار وإضاءة حقيقية).
+    // تنرسم تحت طبقة الضغط حتى ما تمنع اللمس.
+    if (glassA > 0.01f && appear > 0f) {
+        val gr = lobeR * mix(0.3f, 1f, appear)
+        val gw = 2f * (sep + gr)
+        val gh = 2f * gr
+        CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+            GlasmioTheme(
+                isDark = dark,
+                colorScheme = remember(dark, accent) { glasmioColorScheme(dark, accent) }
+            ) {
+                GlasmioBackdropProvider(glassBackdrop) {
+                    GlassSurface(
+                        modifier = Modifier
+                            .absoluteOffset { IntOffset((camX - gw / 2f).roundToInt(), (dropY - gr).roundToInt()) }
+                            .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
+                            .graphicsLayer { alpha = glassA },
+                        backdrop = glassBackdrop,
+                        shape = Capsule(),
+                        frostRadius = 2.5.dp,
+                        refractionHeight = minOf(12.dp, with(density) { (gh * 0.4f).toDp() }),
+                        refractionAmount = 22.dp
+                    ) {}
+                }
+            }
+        }
+    }
     Box(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo; alpha = gooA }) {
             drawCircle(dropColor, dr * mix(0.3f, 1f, appear) * neck, Offset(camX, dropY), alpha = if (appear > 0f) 1f else 0f)
@@ -301,30 +330,6 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int, backdrop: Backdrop) {
                     }
             )
         }
-    }
-    // الجزيرة الزجاجية (Liquid Glass): شفافة، ضبابية بسيطة، وانكسار قوي عند الحواف. تعرض الي يمر تحتها (مثل كلمة Settings) منكسر
-    if (glassA > 0.01f && iv > 0.01f) {
-        val gw = 2f * (sep + lobeR)
-        val gh = 2f * lobeR
-        val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.06f)))
-        Box(
-            Modifier
-                .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
-                .absoluteOffset { IntOffset((camX - gw / 2f).roundToInt(), (dropY - lobeR).roundToInt()) }
-                .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
-                .graphicsLayer { alpha = glassA }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { Capsule() },
-                    effects = {
-                        vibrancy()
-                        backdropBlur(2.5f.dp.toPx())
-                        lens(minOf(12.dp.toPx(), gh * 0.42f), minOf(26.dp.toPx(), gh * 0.9f))
-                    },
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = 0.07f)) }
-                )
-                .border(0.8.dp, rim, androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
-        )
     }
     }
 }
