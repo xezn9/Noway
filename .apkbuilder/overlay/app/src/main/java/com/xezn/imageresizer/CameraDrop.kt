@@ -1,6 +1,20 @@
 package com.xezn.imageresizer
 
 import android.graphics.ColorMatrixColorFilter
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
@@ -28,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 
@@ -45,6 +60,12 @@ object CameraDrop {
         return (s.value / distance).coerceIn(0f, 1f)
     }
 }
+
+/* الجزيرة (Dynamic Island): لما تندمج الأيقونة بالقطرة وتوصل لنهايتها، القطرة تتمدد لحبة (pill) حول الكاميرا.
+   الضغط عليها يطلق موجة (حلقات بنفس شكل الجزيرة) تطلع منها، وفي مهلة بين كل ضغطة وضغطة. */
+private const val ISLAND_W_RATIO = 3.3f      // عرض الجزيرة = قطر القطرة × هذا الرقم
+private const val WAVE_MS = 1300             // مدة الموجة
+private const val TAP_COOLDOWN_MS = 1500L    // المهلة بين ضغطة وضغطة (أطول من الموجة شوي)
 
 private fun smooth(from: Float, to: Float, x: Float): Float {
     val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -79,8 +100,27 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
     }
     SideEffect { CameraDrop.cameraY = camY }
 
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val tapSource = remember { MutableInteractionSource() }
+    val island = remember { Animatable(0f) }   // 0 = قطرة دائرية .. 1 = جزيرة كاملة
+    val pulse = remember { Animatable(0f) }    // نبضة الجزيرة (جلاتين) وقت الضغط
+    val wave = remember { Animatable(0f) }     // تقدم الموجة 0..1
+    var busyUntil by remember { mutableLongStateOf(0L) }
+
     val p = CameraDrop.progress()
+    // الاندماج وصل لنهايته: الدائرة تتحول لجزيرة بنابض (وترجع دائرة لو سحب المستخدم للأعلى)
+    val atEnd = p >= 0.985f
+    LaunchedEffect(atEnd) {
+        island.animateTo(if (atEnd) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 260f))
+    }
     if (p <= 0f) return
+
+    val circleD = camR * 2f
+    val pillW = (circleD * ISLAND_W_RATIO).coerceAtMost(view.width * 0.5f)
+    val isl = island.value.coerceAtLeast(0f)
+    val islandW = mix(circleD, pillW, isl) * (1f + 0.10f * pulse.value)
+    val islandH = circleD * (1f - 0.07f * pulse.value)
     val rest = CameraDrop.rest
     val scrolled = CameraDrop.scroll?.value ?: 0
 
@@ -120,6 +160,30 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
         ).asComposeRenderEffect()
     }
 
+    Box(Modifier.fillMaxWidth().height(420.dp)) {
+    // موجة الجزيرة: حلقات بنفس شكل الجزيرة تتوسع منها وتتحول تدريجياً لدوائر وتذوب (تحت الجزيرة نفسها)
+    if (wave.value > 0.001f && wave.value < 0.999f) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w0 = wave.value
+            val maxInflate = minOf(size.width * 0.9f, 330.dp.toPx())
+            val flat0 = (pillW - circleD).coerceAtLeast(0f)
+            for (i in 0 until 3) {
+                val t = ((w0 - i * 0.16f) / 0.68f).coerceIn(0f, 1f)
+                if (t <= 0f || t >= 1f) continue
+                val e = 1f - (1f - t) * (1f - t) * (1f - t)          // تبدأ سريعة وتهدأ
+                val inflate = e * maxInflate
+                val rw = circleD + flat0 * (1f - e) + 2f * inflate    // الجزء المسطح يذوب لين تصير الحلقة دائرة
+                val rh = circleD + 2f * inflate
+                val a = (1f - t) * (1f - t)
+                val sw = mix(5.dp.toPx(), 1.2f.dp.toPx(), t)
+                val tl = Offset(camX - rw / 2f, camY - rh / 2f)
+                val cr = CornerRadius(rh / 2f)
+                // توهج عريض خفيف + خط رفيع واضح
+                drawRoundRect(accent.copy(alpha = 0.22f * a), tl, Size(rw, rh), cr, style = Stroke(sw * 3.2f))
+                drawRoundRect(accent.copy(alpha = 0.85f * a * (1f - 0.25f * i)), tl, Size(rw, rh), cr, style = Stroke(sw))
+            }
+        }
+    }
     // طبقة وحدة: الصورة تنرسم SrcAtop فما يطلع منها أي طرف خارج شكل القطرة
     Box(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         Canvas(Modifier.fillMaxWidth().height(320.dp).graphicsLayer { renderEffect = goo }) {
@@ -132,6 +196,15 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
                 size = Size(w, h),
                 cornerRadius = CornerRadius(minOf(corner, w / 2f))
             )
+            // الجزيرة: تتمدد من مركز الكاميرا وتلتحم لزجاً مع القطرة
+            if (isl > 0.01f) {
+                drawRoundRect(
+                    dropColor,
+                    topLeft = Offset(camX - islandW / 2f, camY - islandH / 2f),
+                    size = Size(islandW, islandH),
+                    cornerRadius = CornerRadius(islandH / 2f)
+                )
+            }
         }
         val imageAlpha = 1f - smooth(0.4f, 1f, m)
         if (imageAlpha > 0f) {
@@ -178,5 +251,33 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
                 )
             }
         }
+
+        // منطقة الضغط على الجزيرة (تشتغل بس لما تستقر الجزيرة)
+        if (isl > 0.9f) {
+            val hitW = pillW
+            val hitH = maxOf(circleD, with(density) { 48.dp.toPx() })
+            Box(
+                Modifier
+                    .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset((camX - hitW / 2f).roundToInt(), (camY - hitH / 2f).roundToInt()) }
+                    .size(with(density) { hitW.toDp() }, with(density) { hitH.toDp() })
+                    .clickable(interactionSource = tapSource, indication = null) {
+                        // مهلة: أي ضغطة خلال فترة الموجة تنتجاهل (ما ينفع يكرر الضغط بنفس الثانية)
+                        val now = SystemClock.uptimeMillis()
+                        if (now < busyUntil) return@clickable
+                        busyUntil = now + TAP_COOLDOWN_MS
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        scope.launch {
+                            pulse.snapTo(1f)
+                            pulse.animateTo(0f, spring(dampingRatio = 0.38f, stiffness = 320f))
+                        }
+                        scope.launch {
+                            wave.snapTo(0f)
+                            wave.animateTo(1f, tween(WAVE_MS, easing = LinearEasing))
+                        }
+                    }
+            )
+        }
+    }
     }
 }
