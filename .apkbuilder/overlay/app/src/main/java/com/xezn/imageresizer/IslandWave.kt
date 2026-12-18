@@ -17,9 +17,9 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 /*
- * موجة الجزيرة: لما تنضغط الجزيرة (CameraDrop.kt) تطلع منها موجة زجاجية تمر على الصفحة كلها: حافة الموجة تنحني
- * مثل زجاج سميك وتدفع المحتوى للخارج وتهدأ بالنهاية (نفس عدسة موجة التبديل بين التبويبات TabReveal).
- * بدون أي حلقة أو لون: التأثير انحناء + لمعة بيضاء خفيفة فقط.
+ * موجة الجزيرة: لما تنضغط الجزيرة (CameraDrop.kt) تطلع منها موجة مائية: حزمة أمواج (عدة قمم وقيعان) تنتشر بشكل دوائر
+ * من الجزيرة للخارج، وكل المحتوى يتموّج معها مثل سطح ماء انرمت عليه قطرة، وتخف تدريجياً لين تهدأ.
+ * فيها لمعة/ظل خفيف على القمم والقيعان حتى تبين مثل الماء. بدون أي حلقة ملونة.
  *
  * الحالة (progress/center) تكتبها الجزيرة، والـ Modifier هذا ينحط على حاوية محتوى التطبيق.
  * يحتاج Android 13+ (AGSL)؛ قبلها ما فيه موجة (الجزيرة تنبض بس).
@@ -39,28 +39,21 @@ private const val ISLAND_WAVE_SHADER = """
 uniform shader content;
 uniform float2 center;
 uniform float radius;
-uniform float width;
-uniform float reach;
+uniform float sigma;
+uniform float k;
 uniform float amount;
 half4 main(float2 p) {
   float2 d = p - center;
   float dist = max(length(d), 1.0);
-  float e = radius - dist;
-  float disp = 0.0;
-  float k = 0.0;
-  if (e >= 0.0) {
-    if (e < width) {
-      k = 1.0 - e / width;
-      disp = amount * k * k;
-    }
-  } else {
-    float x = (-e) / reach;
-    if (x < 5.0) disp = amount * exp(-0.9 * x);
-  }
-  if (disp <= 0.0) return content.eval(p);
+  float x = dist - radius;
+  // غلاف الحزمة: الأمواج قوية حول مقدمة الموجة وتخف قدامها وورايها
+  float env = exp(-(x * x) / (2.0 * sigma * sigma));
+  float ph = x * k;
+  float disp = amount * env * sin(ph);
   half4 c = content.eval(p - (d / dist) * disp);
-  float shine = 0.22 * k * k * k;
-  c.rgb = min(c.rgb + half3(shine) * c.a, c.aaa);
+  // ظل/لمعة خفيفة حسب ميل الموجة (مثل ضوء على سطح الماء)
+  float shade = 0.09 * env * cos(ph) * min(amount / 1.0, 1.0);
+  c.rgb = min(c.rgb * half(1.0 + shade), c.aaa);
   return c;
 }
 """
@@ -79,15 +72,18 @@ fun Modifier.islandWave(): Modifier {
         val c = IslandWave.center
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val maxR = hypot(max(c.x, w - c.x), max(c.y, h - c.y)) + 60.dp.toPx()
+        val sigma = 120.dp.toPx()
+        // الحزمة تطلع كلها من الشاشة بالنهاية (نضيف 3 سيغما)
+        val maxR = hypot(max(c.x, w - c.x), max(c.y, h - c.y)) + sigma * 3f
         val startR = IslandWave.startR
         val r = startR + (maxR - startR) * t
-        val force = 1f - t * t * t * t        // قوية أغلب الطريق وتهدأ بالنهاية
+        val ramp = (t / 0.06f).coerceAtMost(1f)      // بداية ناعمة بدون قفزة
+        val force = 1f - t * t                         // قوية أغلب الطريق وتهدأ بالنهاية
         shader.setFloatUniform("center", c.x, c.y)
         shader.setFloatUniform("radius", r)
-        shader.setFloatUniform("width", 52.dp.toPx())
-        shader.setFloatUniform("reach", 66.dp.toPx())
-        shader.setFloatUniform("amount", 36.dp.toPx() * force)
+        shader.setFloatUniform("sigma", sigma)
+        shader.setFloatUniform("k", (2.0 * Math.PI / 130.dp.toPx()).toFloat())   // طول الموجة ~130dp
+        shader.setFloatUniform("amount", 15.dp.toPx() * force * ramp)
         renderEffect = android.graphics.RenderEffect
             .createRuntimeShaderEffect(shader, "content")
             .asComposeRenderEffect()

@@ -15,7 +15,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
-import com.xezn.imageresizer.anim.WAVE
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
@@ -69,8 +69,8 @@ private const val TOP_GAP_DP = 1f           // أقل مسافة بين الجز
 private const val TAP_REACH_DP = 8f         // الجزيرة تنزل شوي حتى يطلع جزء منها تحت شريط الحالة (النظام ياخذ اللمس داخل شريط الحالة)
 private const val HIT_EXTRA_DP = 14f        // منطقة ضغط إضافية تحت الجزيرة
 private const val ISLAND_W_RATIO = 3.3f     // عرض الجزيرة = قطرها × هذا الرقم
-private const val WAVE_MS = 1900            // مدة الموجة (أبطأ)
-private const val TAP_COOLDOWN_MS = 2100L   // المهلة بين ضغطة وضغطة (أطول من الموجة شوي)
+private const val WAVE_MS = 2400            // مدة الموجة المائية
+private const val TAP_COOLDOWN_MS = 2600L   // المهلة بين ضغطة وضغطة (أطول من الموجة شوي)
 
 private fun smooth(from: Float, to: Float, x: Float): Float {
     val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -282,7 +282,7 @@ fun CameraDropOverlay(accent: Color, iconIndex: Int) {
                             IslandWave.startR = dr
                             try {
                                 waveAnim.snapTo(0f)
-                                waveAnim.animateTo(1f, tween(WAVE_MS, easing = WAVE)) { IslandWave.progress = value }
+                                waveAnim.animateTo(1f, tween(WAVE_MS, easing = LinearOutSlowInEasing)) { IslandWave.progress = value }
                             } finally {
                                 IslandWave.progress = 0f
                             }

@@ -75,6 +75,12 @@ class MainActivity : ComponentActivity() {
 
     private var appSettings: SettingsStore? = null
 
+    // النظام ممكن يرجّع شريط الحالة لما يرجع التطبيق من الخلفية أو بعد نافذة نظام، فنخفيه مرة ثانية
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideStatusBar(this)
+    }
+
     override fun onResume() {
         super.onResume()
         // لو لغة التطبيق على "النظام" وغيّر المستخدم لغة الهاتف، التطبيق يتبعها لما يرجع له
@@ -97,16 +103,8 @@ fun App(settings: SettingsStore) {
             controller.isAppearanceLightNavigationBars = !dark
         }
     }
-    // صفحة الإعدادات: نخفي شريط الحالة حتى تنضغط الجزيرة (النظام ياخذ اللمس داخل شريط الحالة). السحب من فوق يطلعه مؤقتاً
-    LaunchedEffect(tab) {
-        val window = (view.context as? Activity)?.window
-        if (window != null) {
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (tab == 3) controller.hide(WindowInsetsCompat.Type.statusBars())
-            else controller.show(WindowInsetsCompat.Type.statusBars())
-        }
-    }
+    // شريط الحالة مخفي بكل الواجهات (السحب من فوق يطلعه مؤقتاً ويرجع ينخفي)
+    LaunchedEffect(Unit) { hideStatusBar(view.context as? Activity) }
 
     val gallery = remember { GalleryState() }
     val fileBrowser = remember { FileBrowserState() }
@@ -305,4 +303,12 @@ fun App(settings: SettingsStore) {
             }
         }
     }
+}
+
+
+private fun hideStatusBar(activity: Activity?) {
+    val window = activity?.window ?: return
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.statusBars())
 }
