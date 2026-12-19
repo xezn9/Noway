@@ -26,7 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -194,6 +196,19 @@ fun App(settings: SettingsStore) {
                     .fillMaxSize()
                     .liveBackgroundTouch(liveBg)
             ) {
+                // كل شي تحت واجهة سرعة الانيميشن: يتغبش ويصغر شوي مع تقدم فتحها (الزر يتحول للواجهة)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = animSpeedScreen.progress.value
+                            val r = p * 26.dp.toPx()
+                            renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Clamp) else null
+                            val s = 1f - 0.03f * p
+                            scaleX = s
+                            scaleY = s
+                        }
+                ) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -288,6 +303,8 @@ fun App(settings: SettingsStore) {
                             )
                         }
                     }
+                }
+
                 }
 
                 // مستعرض الصور المدمج: شاشة كاملة فوق كل شي (حتى الشريط السفلي)
