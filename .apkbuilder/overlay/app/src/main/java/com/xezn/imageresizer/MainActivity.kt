@@ -109,6 +109,7 @@ fun App(settings: SettingsStore) {
     val gallery = remember { GalleryState() }
     val fileBrowser = remember { FileBrowserState() }
     val contact = remember { ContactState() }
+    val animSpeedScreen = remember { AnimSpeedScreenState() }
     val themeReveal = remember { ThemeRevealState() }
     val themeStudio = remember { ThemeStudioState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
@@ -138,6 +139,7 @@ fun App(settings: SettingsStore) {
             LocalGallery provides gallery,
             LocalFileBrowser provides fileBrowser,
             LocalContact provides contact,
+            LocalAnimSpeedScreen provides animSpeedScreen,
             LocalThemeReveal provides themeReveal,
             LocalThemeStudio provides themeStudio,
             LocalGlass provides glassStyle
@@ -296,6 +298,9 @@ fun App(settings: SettingsStore) {
 
                 // صفحة التواصل (تنفتح من زر بالإعدادات): ورقة سفلية بنفس أسلوب المستعرضين
                 ContactOverlay(contact, uiForContent)
+
+                // واجهة سرعة الانيميشن (تنفتح من زر بالإعدادات): شاشة كاملة فيها معاينة للسرعات
+                AnimSpeedOverlay(animSpeedScreen, uiForContent, settings)
 
                 // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
                 ThemeRevealOverlay(themeReveal)

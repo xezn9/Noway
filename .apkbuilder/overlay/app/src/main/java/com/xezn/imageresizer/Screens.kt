@@ -1596,18 +1596,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
 
-            // سرعة الانيميشن: تفتح قائمة فيها 0.5x (أسرع) و 1x (الافتراضي) و 1.2x (أبطأ)
-            IosDivider(ui)
-            IosMenuRow(
-                ui = ui,
-                title = tr("سرعة الانيميشن", "Animation speed"),
-                options = AnimSpeed.values().map { it.label },
-                selected = settings.animSpeed.ordinal,
-                onSelect = { settings.updateAnimSpeed(AnimSpeed.values()[it]) },
-                icon = R.drawable.ic_row_speed,
-                iconBg = IosColors.Orange
-            )
-
             // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
             IosDivider(ui)
             IosRow(
@@ -1632,6 +1620,8 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
         // زر اللغة (منفصل): يتحول لقائمة (LiquidMenuMorph) فيها العربية والإنجليزية
         Box(Modifier.fillMaxWidth().rise(c)) { LanguageButton(ui, settings) }
+        // زر سرعة الانيميشن (منفصل): يفتح واجهة فيها معاينة للسرعات الثلاث
+        Box(Modifier.fillMaxWidth().rise(c)) { AnimSpeedButton(ui, settings) }
         // مساحة إضافية حتى يكفي السحب لإكمال الاندماج
         Spacer(Modifier.height(60.dp))
     }
