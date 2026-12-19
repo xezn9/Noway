@@ -618,8 +618,8 @@ private fun DrawScope.drawTabPreview(
         local < TabGoMs -> drawMiniPage(cur, card, text, accent)
         x >= 1f -> drawMiniPage(next, card, text, accent)
         slide -> {
-            // الصفحة الجديدة تدخل من جانبها: الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار
-            val dir = if (next >= 2) 1f else -1f
+            // الصفحة الجديدة تتبع مؤشر الشريط: المؤشر يروح يسار ← تطلع من اليمين، يروح يمين ← تطلع من اليسار
+            val dir = if (tabX(next, rtl) < tabX(cur, rtl)) 1f else -1f
             val nx = dir * w * (1f - p)
             val l = if (dir > 0f) 0f else w * p
             val r = if (dir > 0f) w * (1f - p) else w
@@ -704,7 +704,7 @@ private fun TabAnimStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
                     ui, slide = true, selected = settings.tabAnim == 1, clock = clock,
                     speed = settings.animSpeed, rtl = rtl,
                     title = tr("انزلاق جانبي", "Side slide"),
-                    caption = tr("الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار", "Format & Settings from the right, Dimensions & Size from the left")
+                    caption = tr("تتبع مؤشر الشريط · المؤشر يسار تطلع من اليمين، والمؤشر يمين تطلع من اليسار", "Follows the bar indicator · indicator left: enters from the right, indicator right: enters from the left")
                 ) { settings.updateTabAnim(1) }
             }
         }

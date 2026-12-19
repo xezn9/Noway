@@ -411,10 +411,11 @@ fun TabRevealHost(
      */
     background: (@Composable () -> Unit)? = null,
     backgroundWave: Boolean = true,
-    /** true = الصفحة الجديدة تنزلق من الجانب (الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار) بدل الموجة */
+    /** true = الصفحة الجديدة تنزلق من الجانب باتجاه عكس حركة مؤشر الشريط السفلي (المؤشر يسار ← من اليمين، المؤشر يمين ← من اليسار) بدل الموجة */
     slide: Boolean = false,
     page: @Composable (index: Int, revealBase: Int) -> Unit
 ) {
+    val rtlLayout = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     var current by remember { mutableIntStateOf(selectedTab) }
     var old by remember { mutableStateOf<Int?>(null) }
     var switched by remember { mutableStateOf(false) }
@@ -431,6 +432,7 @@ fun TabRevealHost(
     LaunchedEffect(selectedTab) {
         if (selectedTab == current) return@LaunchedEffect
         val c = tabCenter(selectedTab)
+        val prevTab = current
         progress.snapTo(0f)
         switched = true
         if (hostSize == IntSize.Zero || (!slide && c == null)) {   // no animation: plain switch
@@ -439,8 +441,17 @@ fun TabRevealHost(
             return@LaunchedEffect
         }
         activeSlide = slide
-        // الصيغة والإعدادات تدخل من يمين الشاشة، والأبعاد والحجم من يسارها
-        slideDir = if (selectedTab >= 2) 1f else -1f
+        // الانزلاق يتبع مؤشر الشريط السفلي: المؤشر راح يسار ← الصفحة تطلع من اليمين (+1)،
+        // المؤشر راح يمين ← الصفحة تطلع من اليسار (-1). نقارن مكان زر التبويب الجديد بمكان القديم على الشاشة،
+        // فيشتغل صح مع العربي (RTL) والإنجليزي (LTR) بدون ما نعتمد على ترتيب الأرقام.
+        val prevCenter = tabCenter(prevTab)
+        slideDir = if (c != null && prevCenter != null && kotlin.math.abs(c.x - prevCenter.x) > 1f) {
+            if (c.x < prevCenter.x) 1f else -1f
+        } else {
+            // احتياط لو مواقع الأزرار مو متوفرة: نستنتج الاتجاه من ترتيب التبويب واتجاه الواجهة
+            val forward = selectedTab > prevTab
+            if (forward == rtlLayout) 1f else -1f
+        }
         center = c ?: Offset.Zero
         old = current                                      // an unfinished change ends right here
         current = selectedTab
