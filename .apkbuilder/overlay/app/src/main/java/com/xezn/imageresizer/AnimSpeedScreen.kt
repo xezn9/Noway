@@ -9,7 +9,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.tween as rawTween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,19 +75,21 @@ import androidx.compose.ui.graphics.lerp as lerpC
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay as rawDelay
 
 /*
  * واجهة "سرعة الانيميشن".
@@ -176,7 +179,6 @@ fun AnimSpeedOverlay(state: AnimSpeedScreenState, ui: UiCtx, settings: SettingsS
     if (!state.mounted) return
     BackHandler(state.visible) { state.close() }
 
-    val density = LocalDensity.current
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val screenBg = if (ui.dark) Color.Black else Color(0xFFF4F4F7)
 
@@ -218,12 +220,6 @@ fun AnimSpeedOverlay(state: AnimSpeedScreenState, ui: UiCtx, settings: SettingsS
                     )
                 }
         ) {
-            // لمسة لون التطبيق من فوق
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(ui.accent.copy(alpha = 0.35f), Color.Transparent), endY = 900f))
-            )
             AnimSpeedContent(ui, settings, state)
         }
 
@@ -231,8 +227,18 @@ fun AnimSpeedOverlay(state: AnimSpeedScreenState, ui: UiCtx, settings: SettingsS
         val fromLocal = state.from.translate(-rootOrigin)
         Box(
             Modifier
-                .absoluteOffset { IntOffset(fromLocal.left.roundToInt(), fromLocal.top.roundToInt()) }
-                .size(with(density) { fromLocal.width.toDp() }, with(density) { fromLocal.height.toDp() })
+                // وضع مطلق (يمين/يسار ثابت): absoluteOffset داخل Box كان يتأثر باتجاه RTL ويزيح النسخة
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(
+                        Constraints.fixed(
+                            fromLocal.width.roundToInt().coerceAtLeast(0),
+                            fromLocal.height.roundToInt().coerceAtLeast(0)
+                        )
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.place(fromLocal.left.roundToInt(), fromLocal.top.roundToInt())
+                    }
+                }
                 .graphicsLayer { alpha = 1f - asEase(state.progress.value / 0.28f) }
         ) {
             AnimSpeedRowContent(ui, settings)
@@ -251,6 +257,8 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
             .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // المعاينات تبدأ كلها بنفس اللحظة: بعد ما تكتمل الواجهة
+        val ready by remember { derivedStateOf { state.progress.value >= 1f } }
         // العناصر تطلع وحدة وحدة بعد ما الحاوية تبدأ تنفتح
         fun Modifier.stagger(i: Int): Modifier = this.graphicsLayer {
             val a = asEase((state.progress.value - 0.38f - i * 0.07f) / 0.42f)
@@ -280,7 +288,7 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
             color = ui.subText, fontSize = 15.sp,
             modifier = Modifier.padding(horizontal = 4.dp).stagger(1)
         )
-        Box(Modifier.stagger(2)) { SpeedStage(ui, settings) }
+        Box(Modifier.stagger(2)) { SpeedStage(ui, settings, ready) }
         Box(Modifier.stagger(3)) { SpeedDial(ui, settings) }
         Text(
             tr(
@@ -297,7 +305,21 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
 /*  المسرح: ثلاث جوالات مصغّرة تتسابق                                  */
 /* ------------------------------------------------------------------ */
 @Composable
-private fun SpeedStage(ui: UiCtx, settings: SettingsStore) {
+private fun SpeedStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
+    // ساعة وحدة لكل الجوالات: كل جوال يحسب تقدمه منها بمضروب سرعته، فالبداية دايماً بنفس اللحظة
+    val clock = remember { mutableStateOf(0f) }
+    LaunchedEffect(ready) {
+        clock.value = 0f
+        if (ready) {
+            var start = -1L
+            while (true) {
+                withFrameNanos { n ->
+                    if (start < 0L) start = n
+                    clock.value = ((n - start) / 1_000_000f) % MiniCycleMs
+                }
+            }
+        }
+    }
     val shape = RoundedCornerShape(30.dp)
     Column(
         Modifier
@@ -323,7 +345,7 @@ private fun SpeedStage(ui: UiCtx, settings: SettingsStore) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AnimSpeed.values().forEach { speed ->
                 Box(Modifier.weight(1f)) {
-                    MiniPhone(ui, speed, selected = settings.animSpeed == speed) { settings.updateAnimSpeed(speed) }
+                    MiniPhone(ui, speed, selected = settings.animSpeed == speed, clock = clock) { settings.updateAnimSpeed(speed) }
                 }
             }
         }
@@ -387,23 +409,25 @@ private fun DrawScope.drawMiniMorph(p: Float, accent: Color, screenBg: Color, ca
     }
 }
 
-@Composable
-private fun MiniPhone(ui: UiCtx, speed: AnimSpeed, selected: Boolean, onClick: () -> Unit) {
-    val f = speed.factor
-    val p = remember { Animatable(0f) }
-    // دورة ثابتة (3600ms) تبدأ بنفس اللحظة لكل الجوالات، فالأسرع يوصل قبل غيره
-    LaunchedEffect(f) {
-        while (true) {
-            p.snapTo(0f)
-            rawDelay(450)
-            val openMs = (AnimOpenMs * f).roundToInt()
-            val closeMs = (AnimCloseMs * f).roundToInt()
-            p.animateTo(1f, rawTween(openMs, easing = AnimOpenEasing))
-            rawDelay((1900 - openMs).toLong())
-            p.animateTo(0f, rawTween(closeMs, easing = AnimCloseEasing))
-            rawDelay((1250 - closeMs).toLong())
-        }
+/** طول الدورة المشتركة بين الجوالات المصغّرة */
+private const val MiniCycleMs = 3600f
+
+/** تقدم الانتقال (0..1) عند الزمن t من الدورة المشتركة، لجوال بمضروب سرعة f. */
+private fun miniProgress(t: Float, f: Float): Float {
+    val o = AnimOpenMs * f
+    val c = AnimCloseMs * f
+    return when {
+        t < 450f -> 0f
+        t < 450f + o -> AnimOpenEasing.transform((t - 450f) / o)
+        t < 2350f -> 1f
+        t < 2350f + c -> 1f - AnimCloseEasing.transform((t - 2350f) / c)
+        else -> 0f
     }
+}
+
+@Composable
+private fun MiniPhone(ui: UiCtx, speed: AnimSpeed, selected: Boolean, clock: State<Float>, onClick: () -> Unit) {
+    val f = speed.factor
     val sel by animateFloatAsState(if (selected) 1f else 0f, tween(320), label = "miniSel")
     val caption = when (speed) {
         AnimSpeed.Fast -> tr("أسرع", "Faster")
@@ -439,15 +463,16 @@ private fun MiniPhone(ui: UiCtx, speed: AnimSpeed, selected: Boolean, onClick: (
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val r = p.value * 5.dp.toPx()
+                        val pv = miniProgress(clock.value, f)
+                        val r = pv * 5.dp.toPx()
                         renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Clamp) else null
-                        val s = 1f - 0.03f * p.value
+                        val s = 1f - 0.03f * pv
                         scaleX = s
                         scaleY = s
                     }
             ) { drawMiniApp(card, line, ui.accent) }
             // الزر وهو يتحول لواجهة
-            Canvas(Modifier.fillMaxSize()) { drawMiniMorph(p.value, ui.accent, screenBg, card, ui.text) }
+            Canvas(Modifier.fillMaxSize()) { drawMiniMorph(miniProgress(clock.value, f), ui.accent, screenBg, card, ui.text) }
         }
         Spacer(Modifier.height(10.dp))
         Text(speed.label, color = lerpC(ui.text, ui.accent, sel), fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -480,7 +505,10 @@ private fun SpeedDial(ui: UiCtx, settings: SettingsStore) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(tr("مدة الانتقال", "Transition time"), color = ui.subText, fontSize = 13.sp)
-                Text("$msAnim ms", color = ui.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "$msAnim ms", color = ui.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                    style = TextStyle(textDirection = TextDirection.Ltr)
+                )
             }
         }
         SpeedRail(ui, settings)
