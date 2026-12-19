@@ -14,10 +14,10 @@ import kotlin.math.roundToInt
 
 /**
  * سرعة الانيميشن (خيار بالإعدادات).
- * [factor] هو مضروب المدة: 0.8 = أسرع من الافتراضي، 1 = الافتراضي، 1.2 = أبطأ من الافتراضي.
+ * [factor] هو مضروب المدة: 0.5 = أسرع من الافتراضي (نص المدة)، 1 = الافتراضي، 1.2 = أبطأ من الافتراضي.
  */
 enum class AnimSpeed(val factor: Float, val label: String) {
-    Fast(0.8f, "0.8x"),
+    Fast(0.5f, "0.5x"),
     Normal(1f, "1x"),
     Slow(1.2f, "1.2x");
 

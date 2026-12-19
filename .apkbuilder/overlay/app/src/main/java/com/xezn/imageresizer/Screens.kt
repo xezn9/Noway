@@ -1596,7 +1596,7 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
 
-            // سرعة الانيميشن: تفتح قائمة فيها 0.8x (أسرع) و 1x (الافتراضي) و 1.2x (أبطأ)
+            // سرعة الانيميشن: تفتح قائمة فيها 0.5x (أسرع) و 1x (الافتراضي) و 1.2x (أبطأ)
             IosDivider(ui)
             IosMenuRow(
                 ui = ui,

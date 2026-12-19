@@ -79,7 +79,7 @@ class SettingsStore(context: Context) {
         private set
     var accentVal by mutableFloatStateOf(prefs.getFloat("accent_v", 1f))
         private set
-    /** سرعة الانيميشن: 0.8x أسرع، 1x الافتراضي، 1.2x أبطأ. تنطبق على كل انيميشنات التطبيق. */
+    /** سرعة الانيميشن: 0.5x أسرع، 1x الافتراضي، 1.2x أبطأ. تنطبق على كل انيميشنات التطبيق. */
     var animSpeed by mutableStateOf(AnimSpeed.fromIndex(prefs.getInt("anim_speed", AnimSpeed.Normal.ordinal)))
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
