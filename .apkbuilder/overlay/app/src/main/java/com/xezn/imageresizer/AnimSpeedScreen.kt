@@ -92,10 +92,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xezn.imageresizer.anim.TAB_SLIDE_EASE
-import com.xezn.imageresizer.anim.TAB_SLIDE_MS
-import com.xezn.imageresizer.anim.TAB_WAVE_MS
-import com.xezn.imageresizer.anim.WAVE
+import com.xezn.imageresizer.anim.seg
+import com.xezn.imageresizer.anim.tabStyleEase
+import com.xezn.imageresizer.anim.tabStyleMs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.pow
@@ -603,7 +603,7 @@ private fun DrawScope.drawMiniTabBar(sel: Int, rtl: Boolean, accent: Color, card
 
 /** معاينة التنقل بين التبويبات عند الزمن t من الدورة المشتركة: نفس مدد ومنحنيات الانتقال الحقيقي × مضروب السرعة */
 private fun DrawScope.drawTabPreview(
-    slide: Boolean, t: Float, f: Float, rtl: Boolean, accent: Color, card: Color, text: Color
+    style: Int, t: Float, f: Float, rtl: Boolean, accent: Color, card: Color, text: Color
 ) {
     val w = size.width
     val h = size.height
@@ -611,15 +611,44 @@ private fun DrawScope.drawTabPreview(
     val local = t - step * TabStepMs
     val cur = TabSeq[step]
     val next = TabSeq[(step + 1) % 4]
-    val dur = (if (slide) TAB_SLIDE_MS else TAB_WAVE_MS) * f
+    val dur = tabStyleMs(style) * f
     val x = ((local - TabGoMs) / dur).coerceIn(0f, 1f)
-    val p = if (slide) TAB_SLIDE_EASE.transform(x) else WAVE.transform(x)
+    val p = tabStyleEase(style).transform(x)
+    // اتجاه الدخول يتبع مؤشر الشريط: المؤشر يروح يسار ← تطلع من اليمين (+1)، يروح يمين ← من اليسار (-1)
+    val dir = if (tabX(next, rtl) < tabX(cur, rtl)) 1f else -1f
     when {
         local < TabGoMs -> drawMiniPage(cur, card, text, accent)
         x >= 1f -> drawMiniPage(next, card, text, accent)
-        slide -> {
-            // الصفحة الجديدة تتبع مؤشر الشريط: المؤشر يروح يسار ← تطلع من اليمين، يروح يمين ← تطلع من اليسار
-            val dir = if (tabX(next, rtl) < tabX(cur, rtl)) 1f else -1f
+        style == 2 -> {
+            // مكعب: وجهان يدوران حول الخط الفاصل (تقريب بتضييق العرض مع ميلان بسيط بالارتفاع)
+            val seam = if (dir > 0f) w * (1f - p) else w * p
+            val cNew = cos(Math.toRadians(90.0 * (1f - p)).toFloat().toDouble()).toFloat()
+            val cOld = cos(Math.toRadians(90.0 * p).toFloat().toDouble()).toFloat()
+            translate(left = -dir * w * p) {
+                scale(cOld, 0.9f + 0.1f * cOld, pivot = Offset(seam, h / 2f)) {
+                    drawMiniPage(cur, card, text, accent, a = 1f - 0.65f * p)
+                }
+            }
+            translate(left = dir * w * (1f - p)) {
+                scale(cNew, 0.9f + 0.1f * cNew, pivot = Offset(seam, h / 2f)) {
+                    drawMiniPage(next, card, text, accent, a = 0.35f + 0.65f * p)
+                }
+            }
+        }
+        style == 3 -> {
+            // عمق: القديمة تبتعد وتخفت، والجديدة تقرب من الأمام وتتوضح
+            translate(left = -dir * w * 0.12f * p) {
+                scale(1f - 0.10f * p, pivot = Offset(w / 2f, h / 2f)) {
+                    drawMiniPage(cur, card, text, accent, a = 1f - seg(p, 0f, 0.7f))
+                }
+            }
+            translate(left = dir * w * 0.12f * (1f - p)) {
+                scale(1.10f - 0.10f * p, pivot = Offset(w / 2f, h / 2f)) {
+                    drawMiniPage(next, card, text, accent, a = seg(p, 0.08f, 0.75f))
+                }
+            }
+        }
+        style == 1 -> {
             val nx = dir * w * (1f - p)
             val l = if (dir > 0f) 0f else w * p
             val r = if (dir > 0f) w * (1f - p) else w
@@ -690,22 +719,23 @@ private fun TabAnimStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
                 color = ui.subText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.weight(1f)) {
-                TabAnimOption(
-                    ui, slide = false, selected = settings.tabAnim == 0, clock = clock,
-                    speed = settings.animSpeed, rtl = rtl,
-                    title = tr("الموجة", "Ripple"),
-                    caption = tr("الأساسي · تنتشر من زر التبويب", "Default · spreads from the tab")
-                ) { settings.updateTabAnim(0) }
-            }
-            Box(Modifier.weight(1f)) {
-                TabAnimOption(
-                    ui, slide = true, selected = settings.tabAnim == 1, clock = clock,
-                    speed = settings.animSpeed, rtl = rtl,
-                    title = tr("انزلاق جانبي", "Side slide"),
-                    caption = tr("تتبع مؤشر الشريط · المؤشر يسار تطلع من اليمين، والمؤشر يمين تطلع من اليسار", "Follows the bar indicator · indicator left: enters from the right, indicator right: enters from the left")
-                ) { settings.updateTabAnim(1) }
+        val options = listOf(
+            Triple(0, tr("الموجة", "Ripple"), tr("الأساسي · تنتشر من زر التبويب", "Default · spreads from the tab")),
+            Triple(1, tr("انزلاق جانبي", "Side slide"), tr("تتبع مؤشر الشريط · المؤشر يسار تطلع من اليمين، والمؤشر يمين تطلع من اليسار", "Follows the bar indicator · indicator left: enters from the right, indicator right: enters from the left")),
+            Triple(2, tr("مكعب", "3D cube"), tr("الصفحات تدور كوجوه مكعب باتجاه المؤشر", "Pages turn like cube faces toward the indicator")),
+            Triple(3, tr("عمق", "Depth"), tr("الصفحة تقرب وتتوضح بتركيز وغبش ناعم", "Pages pull into focus with a soft blur"))
+        )
+        for (rowOpts in options.chunked(2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                for ((id, title, caption) in rowOpts) {
+                    Box(Modifier.weight(1f)) {
+                        TabAnimOption(
+                            ui, style = id, selected = settings.tabAnim == id, clock = clock,
+                            speed = settings.animSpeed, rtl = rtl,
+                            title = title, caption = caption
+                        ) { settings.updateTabAnim(id) }
+                    }
+                }
             }
         }
     }
@@ -714,7 +744,7 @@ private fun TabAnimStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
 @Composable
 private fun TabAnimOption(
     ui: UiCtx,
-    slide: Boolean,
+    style: Int,
     selected: Boolean,
     clock: State<Float>,
     speed: AnimSpeed,
@@ -748,7 +778,7 @@ private fun TabAnimOption(
                 .border(2.dp, lerpC(ui.text.copy(alpha = 0.16f), ui.accent, sel), phoneShape)
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                drawTabPreview(slide, clock.value, f, rtl, ui.accent, card, ui.text)
+                drawTabPreview(style, clock.value, f, rtl, ui.accent, card, ui.text)
             }
         }
         Spacer(Modifier.height(10.dp))

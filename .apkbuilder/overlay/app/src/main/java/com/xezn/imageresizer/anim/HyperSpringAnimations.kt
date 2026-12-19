@@ -129,6 +129,16 @@ const val TAB_WAVE_MS = 900
 const val TAB_SLIDE_MS = 520
 val TAB_SLIDE_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
+/** أسلوبا الانتقال الجديدان: المكعب ثلاثي الأبعاد (يدور باتجاه المؤشر) والعمق (تركيز وغبش ناعم). */
+const val TAB_CUBE_MS = 640
+val TAB_CUBE_EASE = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
+const val TAB_DEPTH_MS = 600
+val TAB_DEPTH_EASE = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
+
+/** المدة والمنحنى لكل أسلوب: 0 موجة، 1 انزلاق، 2 مكعب، 3 عمق */
+fun tabStyleMs(style: Int): Int = when (style) { 1 -> TAB_SLIDE_MS; 2 -> TAB_CUBE_MS; 3 -> TAB_DEPTH_MS; else -> TAB_WAVE_MS }
+fun tabStyleEase(style: Int): CubicBezierEasing = when (style) { 1 -> TAB_SLIDE_EASE; 2 -> TAB_CUBE_EASE; 3 -> TAB_DEPTH_EASE; else -> WAVE }
+
 fun seg(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
 
 fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
@@ -411,8 +421,11 @@ fun TabRevealHost(
      */
     background: (@Composable () -> Unit)? = null,
     backgroundWave: Boolean = true,
-    /** true = الصفحة الجديدة تنزلق من الجانب باتجاه عكس حركة مؤشر الشريط السفلي (المؤشر يسار ← من اليمين، المؤشر يمين ← من اليسار) بدل الموجة */
-    slide: Boolean = false,
+    /**
+     * أسلوب الانتقال: 0 = موجة، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق (تركيز وغبش).
+     * الأساليب 1 و2 و3 تتبع مؤشر الشريط السفلي: المؤشر يسار ← الصفحة تطلع من اليمين، المؤشر يمين ← من اليسار.
+     */
+    style: Int = 0,
     page: @Composable (index: Int, revealBase: Int) -> Unit
 ) {
     val rtlLayout = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -420,7 +433,8 @@ fun TabRevealHost(
     var old by remember { mutableStateOf<Int?>(null) }
     var switched by remember { mutableStateOf(false) }
     // أسلوب الانتقال الجاري حالياً (يتثبت لحظة بدايته، فتغيير الخيار بنص الانتقال ما يخربه) واتجاه الانزلاق
-    var activeSlide by remember { mutableStateOf(false) }
+    var activeStyle by remember { mutableIntStateOf(0) }
+    val activeSlide = activeStyle != 0   // أي أسلوب غير الموجة
     var slideDir by remember { mutableStateOf(1f) }
     var hostSize by remember { mutableStateOf(IntSize.Zero) }
     var center by remember { mutableStateOf(Offset.Zero) }
@@ -435,12 +449,12 @@ fun TabRevealHost(
         val prevTab = current
         progress.snapTo(0f)
         switched = true
-        if (hostSize == IntSize.Zero || (!slide && c == null)) {   // no animation: plain switch
+        if (hostSize == IntSize.Zero || (style == 0 && c == null)) {   // no animation: plain switch
             old = null
             current = selectedTab
             return@LaunchedEffect
         }
-        activeSlide = slide
+        activeStyle = style
         // الانزلاق يتبع مؤشر الشريط السفلي: المؤشر راح يسار ← الصفحة تطلع من اليمين (+1)،
         // المؤشر راح يمين ← الصفحة تطلع من اليسار (-1). نقارن مكان زر التبويب الجديد بمكان القديم على الشاشة،
         // فيشتغل صح مع العربي (RTL) والإنجليزي (LTR) بدون ما نعتمد على ترتيب الأرقام.
@@ -455,11 +469,7 @@ fun TabRevealHost(
         center = c ?: Offset.Zero
         old = current                                      // an unfinished change ends right here
         current = selectedTab
-        if (slide) {
-            progress.animateTo(1f, tween(TAB_SLIDE_MS, easing = TAB_SLIDE_EASE))
-        } else {
-            progress.animateTo(1f, tween(TAB_WAVE_MS, easing = WAVE))  // WAVE, 900 ms
-        }
+        progress.animateTo(1f, tween(tabStyleMs(style), easing = tabStyleEase(style)))
         old = null
     }
 
@@ -509,12 +519,14 @@ fun TabRevealHost(
                         .graphicsLayer {
                             if (!animating || isNew) return@graphicsLayer
                             if (activeSlide) {
-                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
-                                val sh = hostSize.height.toFloat().coerceAtLeast(1f)
-                                val st = progress.value
-                                clip = true
-                                shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * (1f - st), sh))
-                                else RectClip(Rect(sw * st, 0f, sw, sh))
+                                if (activeStyle == 1) {
+                                    val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                    val sh = hostSize.height.toFloat().coerceAtLeast(1f)
+                                    val st = progress.value
+                                    clip = true
+                                    shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * (1f - st), sh))
+                                    else RectClip(Rect(sw * st, 0f, sw, sh))
+                                }
                                 return@graphicsLayer
                             }
                             val t = progress.value
@@ -536,6 +548,61 @@ fun TabRevealHost(
                         .fillMaxSize()
                         .graphicsLayer {
                             if (!animating) return@graphicsLayer
+                            if (activeStyle == 2) {
+                                // مكعب ثلاثي الأبعاد: الصفحتان وجهان لمكعب يدور باتجاه المؤشر.
+                                // الصفحة الجديدة تلتصق بحافة القديمة (الخط الفاصل) وتدور حوله.
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val st = progress.value
+                                val d = slideDir
+                                cameraDistance = 14f * density
+                                if (isNew) {
+                                    transformOrigin = TransformOrigin(if (d > 0f) 0f else 1f, 0.5f)
+                                    translationX = d * sw * (1f - st)
+                                    rotationY = d * 90f * (1f - st)
+                                    alpha = 0.35f + 0.65f * st
+                                } else {
+                                    transformOrigin = TransformOrigin(if (d > 0f) 1f else 0f, 0.5f)
+                                    translationX = -d * sw * st
+                                    rotationY = -d * 90f * st
+                                    alpha = 1f - 0.65f * st
+                                }
+                                return@graphicsLayer
+                            }
+                            if (activeStyle == 3) {
+                                // عمق: القديمة تبتعد وتتغبش وتخفت داخل بطاقة بحواف مدورة،
+                                // والجديدة تقرب من الأمام وتتوضح (تركيز) وتميل شوي من جهتها.
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val st = progress.value
+                                val d = slideDir
+                                if (isNew) {
+                                    val k = 1.10f - 0.10f * st
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = d * sw * 0.12f * (1f - st)
+                                    alpha = seg(st, 0.08f, 0.75f)
+                                    val b = 18.dp.toPx() * (1f - st)
+                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
+                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                            b, b, android.graphics.Shader.TileMode.CLAMP
+                                        ).asComposeRenderEffect()
+                                    }
+                                } else {
+                                    val k = 1f - 0.10f * st
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = -d * sw * 0.12f * st
+                                    alpha = 1f - seg(st, 0f, 0.7f)
+                                    clip = true
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape((36.dp.toPx() * st).coerceAtLeast(0f))
+                                    val b = 14.dp.toPx() * st
+                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
+                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                            b, b, android.graphics.Shader.TileMode.CLAMP
+                                        ).asComposeRenderEffect()
+                                    }
+                                }
+                                return@graphicsLayer
+                            }
                             if (activeSlide) {
                                 val sw = hostSize.width.toFloat().coerceAtLeast(1f)
                                 val st = progress.value

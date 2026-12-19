@@ -155,8 +155,12 @@ private fun DimStageEmpty(ui: UiCtx, busy: Boolean) {
                 )
             )
         }
+        // العمود محصور داخل الإطار المتقطع (الهامش 34dp + مسافة داخلية)، والنص يلتف بالنص بدل ما يطلع برا الإطار
         Column(
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 34.dp + 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
@@ -173,10 +177,18 @@ private fun DimStageEmpty(ui: UiCtx, busy: Boolean) {
                 if (busy) tr("جارٍ التحميل...", "Loading...") else tr("اضغط لاختيار صورة", "Tap to choose a photo"),
                 color = ui.text,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
-            Text(tr("وشاهد الإطار يتغيّر مع كل رقم", "and watch the frame change with every number"), color = ui.subText, fontSize = 13.sp)
+            Text(
+                tr("وشاهد الإطار يتغيّر مع كل رقم", "and watch the frame change with every number"),
+                color = ui.subText,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
