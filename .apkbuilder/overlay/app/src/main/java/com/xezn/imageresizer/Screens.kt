@@ -39,8 +39,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import com.xezn.imageresizer.spring
+import com.xezn.imageresizer.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,7 +128,7 @@ import com.xezn.imageresizer.liquid.liveBackgroundTouch
 import com.xezn.imageresizer.liquid.rememberLiveBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import com.xezn.imageresizer.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -1596,6 +1596,18 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
 
+            // سرعة الانيميشن: تفتح قائمة فيها 0.8x (أسرع) و 1x (الافتراضي) و 1.2x (أبطأ)
+            IosDivider(ui)
+            IosMenuRow(
+                ui = ui,
+                title = tr("سرعة الانيميشن", "Animation speed"),
+                options = AnimSpeed.values().map { it.label },
+                selected = settings.animSpeed.ordinal,
+                onSelect = { settings.updateAnimSpeed(AnimSpeed.values()[it]) },
+                icon = R.drawable.ic_row_speed,
+                iconBg = IosColors.Orange
+            )
+
             // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
             IosDivider(ui)
             IosRow(
@@ -1714,7 +1726,7 @@ private fun FormatTiles(ui: UiCtx, settings: SettingsStore) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         listOf("PNG" to tr("جودة كاملة", "Full quality"), "JPG" to tr("حجم أصغر", "Smaller size")).forEach { (key, hint) ->
             val sel = (settings.format == "PNG") == (key == "PNG")
-            val bg by animateColorAsState(if (sel) ui.accent else ui.fieldBg, label = "tile")
+            val bg by animateColorAsState(if (sel) ui.accent else ui.fieldBg, animationSpec = spring(), label = "tile")
             val fg = if (sel) onColor(ui.accent) else ui.text
             Column(
                 Modifier

@@ -14,7 +14,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import com.xezn.imageresizer.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -120,7 +120,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import com.xezn.imageresizer.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first

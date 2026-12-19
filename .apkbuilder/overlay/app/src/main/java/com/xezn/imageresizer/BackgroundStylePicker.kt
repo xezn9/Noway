@@ -80,7 +80,7 @@ private fun BgSwatch(ui: UiCtx, style: Int, selected: Boolean, onClick: () -> Un
     val shape = RoundedCornerShape(16.dp)
     val base = if (ui.dark) Color.Black else Color(0xFFF4F4F7)
     val ink = if (ui.dark) Color.White else Color.Black
-    val frame by animateColorAsState(if (selected) ui.accent else ui.dividerColor, label = "bgSwatch")
+    val frame by animateColorAsState(if (selected) ui.accent else ui.dividerColor, animationSpec = spring(), label = "bgSwatch")
     Box(
         Modifier
             .fillMaxWidth()

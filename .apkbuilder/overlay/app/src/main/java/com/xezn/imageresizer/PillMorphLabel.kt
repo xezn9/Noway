@@ -2,8 +2,8 @@ package com.xezn.imageresizer
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import com.xezn.imageresizer.spring
+import com.xezn.imageresizer.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xezn.imageresizer.anim.blurEffect
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
+import com.xezn.imageresizer.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min

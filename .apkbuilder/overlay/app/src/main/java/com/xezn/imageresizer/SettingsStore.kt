@@ -79,6 +79,9 @@ class SettingsStore(context: Context) {
         private set
     var accentVal by mutableFloatStateOf(prefs.getFloat("accent_v", 1f))
         private set
+    /** سرعة الانيميشن: 0.8x أسرع، 1x الافتراضي، 1.2x أبطأ. تنطبق على كل انيميشنات التطبيق. */
+    var animSpeed by mutableStateOf(AnimSpeed.fromIndex(prefs.getInt("anim_speed", AnimSpeed.Normal.ordinal)))
+        private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
     /**
@@ -94,6 +97,8 @@ class SettingsStore(context: Context) {
     init {
         // اللغة المحفوظة تنطبق قبل أول رسم للواجهة
         Lang.current = language
+        // سرعة الانيميشن المحفوظة تنطبق قبل أول رسم للواجهة
+        AnimSpeedState.factor = animSpeed.factor
         // التحديث من النسخة القديمة (6 أيقونات): لو المحفوظ كان خارج الخمس الجديدات، فعّل أقرب أيقونة صالحة
         // عشان ما يختفي التطبيق من الشاشة الرئيسية.
         if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) updateIcon(iconIndex)
@@ -134,6 +139,12 @@ class SettingsStore(context: Context) {
             language = resolved
             Lang.current = resolved
         }
+    }
+
+    fun updateAnimSpeed(value: AnimSpeed) {
+        animSpeed = value
+        AnimSpeedState.factor = value.factor
+        prefs.edit().putInt("anim_speed", value.ordinal).apply()
     }
 
     fun updateFormat(value: String) {

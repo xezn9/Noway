@@ -1,7 +1,7 @@
 package com.kyant.backdrop.catalog.utils
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import com.xezn.imageresizer.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
