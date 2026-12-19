@@ -135,9 +135,50 @@ val TAB_CUBE_EASE = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
 const val TAB_DEPTH_MS = 600
 val TAB_DEPTH_EASE = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 
-/** المدة والمنحنى لكل أسلوب: 0 موجة، 1 انزلاق، 2 مكعب، 3 عمق */
-fun tabStyleMs(style: Int): Int = when (style) { 1 -> TAB_SLIDE_MS; 2 -> TAB_CUBE_MS; 3 -> TAB_DEPTH_MS; else -> TAB_WAVE_MS }
-fun tabStyleEase(style: Int): CubicBezierEasing = when (style) { 1 -> TAB_SLIDE_EASE; 2 -> TAB_CUBE_EASE; 3 -> TAB_DEPTH_EASE; else -> WAVE }
+/** تراكب (الجديدة تنزلق فوق القديمة مع ارتداد خفيف) وسائل (حافة منتفخة تكشف الصفحة). */
+const val TAB_STACK_MS = 620
+val TAB_STACK_EASE = CubicBezierEasing(0.34f, 1.2f, 0.64f, 1f)
+const val TAB_LIQUID_MS = 720
+val TAB_LIQUID_EASE = CubicBezierEasing(0.55f, 0f, 0.15f, 1f)
+
+/** المدة والمنحنى لكل أسلوب: 0 موجة، 1 انزلاق، 2 مكعب، 3 عمق، 4 تراكب، 5 سائل */
+fun tabStyleMs(style: Int): Int = when (style) {
+    1 -> TAB_SLIDE_MS; 2 -> TAB_CUBE_MS; 3 -> TAB_DEPTH_MS; 4 -> TAB_STACK_MS; 5 -> TAB_LIQUID_MS; else -> TAB_WAVE_MS
+}
+fun tabStyleEase(style: Int): CubicBezierEasing = when (style) {
+    1 -> TAB_SLIDE_EASE; 2 -> TAB_CUBE_EASE; 3 -> TAB_DEPTH_EASE; 4 -> TAB_STACK_EASE; 5 -> TAB_LIQUID_EASE; else -> WAVE
+}
+
+/**
+ * منطقة الصفحة الجديدة بأسلوب "سائل": الحافة الأمامية تتقدم من جهة الدخول وبنصها انتفاخ يكبر ويصغر (sin)،
+ * فتبان كأنها قطرة سائل تكشف الصفحة. d = +1 تدخل من اليمين، -1 من اليسار. p = التقدم.
+ */
+fun liquidEdgePath(d: Float, p: Float, w: Float, h: Float): Path {
+    val q = p.coerceIn(0f, 1f)
+    val bulge = kotlin.math.sin(Math.PI * q).toFloat() * 0.16f * w
+    val edge = w * (1f - q)
+    fun fx(x: Float) = if (d > 0f) x else w - x
+    return Path().apply {
+        moveTo(fx(w + 1f), 0f)
+        lineTo(fx(edge), 0f)
+        quadraticBezierTo(fx(edge - 2f * bulge), h * 0.5f, fx(edge), h)
+        lineTo(fx(w + 1f), h)
+        close()
+    }
+}
+
+private class LiquidClip(val d: Float, val p: Float, val outside: Boolean) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val liquid = liquidEdgePath(d, p, size.width, size.height)
+        if (!outside) return Outline.Generic(liquid)
+        // القديمة تظهر بس برا منطقة الجديدة، فما يبان لها طيف من خلال الأماكن الفاضية
+        return Outline.Generic(Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(Offset.Zero, size))
+            addPath(liquid)
+        })
+    }
+}
 
 fun seg(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
 
@@ -422,8 +463,8 @@ fun TabRevealHost(
     background: (@Composable () -> Unit)? = null,
     backgroundWave: Boolean = true,
     /**
-     * أسلوب الانتقال: 0 = موجة، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق (تركيز وغبش).
-     * الأساليب 1 و2 و3 تتبع مؤشر الشريط السفلي: المؤشر يسار ← الصفحة تطلع من اليمين، المؤشر يمين ← من اليسار.
+     * أسلوب الانتقال: 0 = موجة، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق (تركيز وغبش)، 4 = تراكب، 5 = سائل.
+     * الأساليب 1 إلى 5 تتبع مؤشر الشريط السفلي: المؤشر يسار ← الصفحة تطلع من اليمين، المؤشر يمين ← من اليسار.
      */
     style: Int = 0,
     page: @Composable (index: Int, revealBase: Int) -> Unit
@@ -517,15 +558,32 @@ fun TabRevealHost(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            if (!animating || isNew) return@graphicsLayer
+                            if (!animating) return@graphicsLayer
+                            if (isNew) {
+                                // أسلوب سائل: الصفحة الجديدة تظهر داخل الحافة السائلة بس
+                                if (activeStyle == 5) {
+                                    clip = true
+                                    shape = LiquidClip(slideDir, progress.value, outside = false)
+                                }
+                                return@graphicsLayer
+                            }
                             if (activeSlide) {
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val sh = hostSize.height.toFloat().coerceAtLeast(1f)
+                                val st = progress.value
                                 if (activeStyle == 1) {
-                                    val sw = hostSize.width.toFloat().coerceAtLeast(1f)
-                                    val sh = hostSize.height.toFloat().coerceAtLeast(1f)
-                                    val st = progress.value
                                     clip = true
                                     shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * (1f - st), sh))
                                     else RectClip(Rect(sw * st, 0f, sw, sh))
+                                } else if (activeStyle == 4) {
+                                    // تراكب: القديمة تظهر بس قدام الحافة الأمامية للجديدة
+                                    val e = (1f - st).coerceIn(0f, 1f)
+                                    clip = true
+                                    shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * e, sh))
+                                    else RectClip(Rect(sw * (1f - e), 0f, sw, sh))
+                                } else if (activeStyle == 5) {
+                                    clip = true
+                                    shape = LiquidClip(slideDir, st, outside = true)
                                 }
                                 return@graphicsLayer
                             }
@@ -548,6 +606,58 @@ fun TabRevealHost(
                         .fillMaxSize()
                         .graphicsLayer {
                             if (!animating) return@graphicsLayer
+                            if (activeStyle == 4) {
+                                // تراكب: الجديدة تنزلق فوق القديمة بارتداد خفيف وتكبر شوي، والقديمة تصغر وتتراجع وتتغبش
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val st = progress.value
+                                val sc = st.coerceIn(0f, 1f)
+                                val d = slideDir
+                                if (isNew) {
+                                    val k = 0.96f + 0.04f * st
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = d * sw * (1f - st)
+                                    clip = true
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape((40.dp.toPx() * (1f - sc)).coerceAtLeast(0f))
+                                } else {
+                                    val k = 1f - 0.12f * sc
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = -d * sw * 0.18f * sc
+                                    alpha = 1f - 0.45f * sc
+                                    clip = true
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(40.dp.toPx() * sc)
+                                    val b = 6.dp.toPx() * sc
+                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
+                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                            b, b, android.graphics.Shader.TileMode.CLAMP
+                                        ).asComposeRenderEffect()
+                                    }
+                                }
+                                return@graphicsLayer
+                            }
+                            if (activeStyle == 5) {
+                                // سائل: القصّ يتم بالطبقة الخارجية، وهنا حركة المحتوى (بارالاكس ناعم)
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val st = progress.value.coerceIn(0f, 1f)
+                                val d = slideDir
+                                if (isNew) {
+                                    translationX = d * sw * 0.18f * (1f - st)
+                                } else {
+                                    val k = 1f - 0.05f * st
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = -d * sw * 0.12f * st
+                                    alpha = 1f - 0.5f * st
+                                    val b = 6.dp.toPx() * st
+                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
+                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                            b, b, android.graphics.Shader.TileMode.CLAMP
+                                        ).asComposeRenderEffect()
+                                    }
+                                }
+                                return@graphicsLayer
+                            }
                             if (activeStyle == 2) {
                                 // مكعب ثلاثي الأبعاد: الصفحتان وجهان لمكعب يدور باتجاه المؤشر.
                                 // الصفحة الجديدة تلتصق بحافة القديمة (الخط الفاصل) وتدور حوله.

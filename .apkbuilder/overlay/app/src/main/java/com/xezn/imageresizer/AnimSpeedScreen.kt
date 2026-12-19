@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xezn.imageresizer.anim.liquidEdgePath
 import com.xezn.imageresizer.anim.seg
 import com.xezn.imageresizer.anim.tabStyleEase
 import com.xezn.imageresizer.anim.tabStyleMs
@@ -648,6 +649,44 @@ private fun DrawScope.drawTabPreview(
                 }
             }
         }
+        style == 4 -> {
+            // تراكب: الجديدة تنزلق فوق القديمة (ارتداد خفيف) والقديمة تصغر وتتراجع
+            val pc = p.coerceIn(0f, 1f)
+            val e = (1f - p).coerceIn(0f, 1f)
+            val l = if (dir > 0f) 0f else w * (1f - e)
+            val r = if (dir > 0f) w * e else w
+            clipRect(l, 0f, r, h) {
+                translate(left = -dir * w * 0.18f * pc) {
+                    scale(1f - 0.12f * pc, pivot = Offset(w / 2f, h / 2f)) {
+                        drawMiniPage(cur, card, text, accent, a = 1f - 0.45f * pc)
+                    }
+                }
+            }
+            translate(left = dir * w * (1f - p)) {
+                scale(0.96f + 0.04f * p, pivot = Offset(w / 2f, h / 2f)) {
+                    drawMiniPage(next, card, text, accent)
+                }
+            }
+        }
+        style == 5 -> {
+            // سائل: حافة منتفخة تكشف الصفحة الجديدة، والقديمة تتراجع ببطء
+            val liquid = liquidEdgePath(dir, p, w, h)
+            val outside = Path().apply {
+                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                addRect(Rect(0f, 0f, w, h))
+                addPath(liquid)
+            }
+            clipPath(outside) {
+                translate(left = -dir * w * 0.12f * p) {
+                    scale(1f - 0.05f * p, pivot = Offset(w / 2f, h / 2f)) {
+                        drawMiniPage(cur, card, text, accent, a = 1f - 0.5f * p)
+                    }
+                }
+            }
+            clipPath(liquid) {
+                translate(left = dir * w * 0.18f * (1f - p)) { drawMiniPage(next, card, text, accent) }
+            }
+        }
         style == 1 -> {
             val nx = dir * w * (1f - p)
             val l = if (dir > 0f) 0f else w * p
@@ -723,7 +762,9 @@ private fun TabAnimStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
             Triple(0, tr("الموجة", "Ripple"), tr("الأساسي · تنتشر من زر التبويب", "Default · spreads from the tab")),
             Triple(1, tr("انزلاق جانبي", "Side slide"), tr("تتبع مؤشر الشريط · المؤشر يسار تطلع من اليمين، والمؤشر يمين تطلع من اليسار", "Follows the bar indicator · indicator left: enters from the right, indicator right: enters from the left")),
             Triple(2, tr("مكعب", "3D cube"), tr("الصفحات تدور كوجوه مكعب باتجاه المؤشر", "Pages turn like cube faces toward the indicator")),
-            Triple(3, tr("عمق", "Depth"), tr("الصفحة تقرب وتتوضح بتركيز وغبش ناعم", "Pages pull into focus with a soft blur"))
+            Triple(3, tr("عمق", "Depth"), tr("الصفحة تقرب وتتوضح بتركيز وغبش ناعم", "Pages pull into focus with a soft blur")),
+            Triple(4, tr("تراكب", "Stack"), tr("الجديدة تنزلق فوق القديمة اللي تصغر وتتراجع", "The new page glides over the old one as it shrinks back")),
+            Triple(5, tr("سائل", "Liquid"), tr("حافة سائلة منتفخة تكشف الصفحة باتجاه المؤشر", "A bulging liquid edge reveals the page toward the indicator"))
         )
         for (rowOpts in options.chunked(2)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
