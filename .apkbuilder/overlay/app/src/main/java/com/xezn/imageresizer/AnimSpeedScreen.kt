@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
@@ -70,6 +71,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpC
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,6 +92,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xezn.imageresizer.anim.TAB_SLIDE_EASE
+import com.xezn.imageresizer.anim.TAB_SLIDE_MS
+import com.xezn.imageresizer.anim.TAB_WAVE_MS
+import com.xezn.imageresizer.anim.WAVE
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -259,16 +269,16 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
     ) {
         // المعاينات تبدأ كلها بنفس اللحظة: بعد ما تكتمل الواجهة
         val ready by remember { derivedStateOf { state.progress.value >= 1f } }
-        // العناصر تطلع وحدة وحدة بعد ما الحاوية تبدأ تنفتح
+        // العناصر تطلع وحدة وحدة بعد ما الحاوية تبدأ تنفتح (آخر عنصر يكتمل قبل نهاية الفتح)
         fun Modifier.stagger(i: Int): Modifier = this.graphicsLayer {
-            val a = asEase((state.progress.value - 0.38f - i * 0.07f) / 0.42f)
+            val a = asEase((state.progress.value - 0.34f - i * 0.04f) / 0.32f)
             alpha = a
             translationY = (1f - a) * 26.dp.toPx()
         }
 
         Row(Modifier.fillMaxWidth().stagger(0), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                tr("سرعة الانيميشن", "Animation speed"),
+                tr("الإنيميشن", "Animation"),
                 color = ui.text, fontSize = 30.sp, fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.weight(1f))
@@ -282,22 +292,57 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
         }
         Text(
             tr(
-                "هيج يصير انتقال الواجهات بكل سرعة. اضغط على الجهاز أو حرّك الشريط لاختيار السرعة.",
-                "This is how screen transitions look at each speed. Tap a phone or drag the slider to choose."
+                "اختر سرعة الحركات وأسلوب التنقل بين التبويبات.",
+                "Choose the animation speed and how tabs switch."
             ),
             color = ui.subText, fontSize = 15.sp,
             modifier = Modifier.padding(horizontal = 4.dp).stagger(1)
         )
-        Box(Modifier.stagger(2)) { SpeedStage(ui, settings, ready) }
-        Box(Modifier.stagger(3)) { SpeedDial(ui, settings) }
+
+        // ---- السرعة ----
+        SectionLabel(
+            ui,
+            tr("السرعة", "Speed"),
+            tr(
+                "هيج يصير انتقال الواجهات بكل سرعة. اضغط على الجهاز أو حرّك الشريط لاختيار السرعة.",
+                "This is how screen transitions look at each speed. Tap a phone or drag the slider to choose."
+            ),
+            Modifier.stagger(2)
+        )
+        Box(Modifier.stagger(3)) { SpeedStage(ui, settings, ready) }
+        Box(Modifier.stagger(4)) { SpeedDial(ui, settings) }
+
+        // ---- انيميشن التنقل بين التبويبات ----
+        SectionLabel(
+            ui,
+            tr("التنقل بين التبويبات", "Tab transition"),
+            tr(
+                "الأبعاد، الحجم، الصيغة، الإعدادات. اضغط على الجهاز لاختيار الأسلوب.",
+                "Dimensions, Size, Format, Settings. Tap a phone to choose the style."
+            ),
+            Modifier.stagger(5)
+        )
+        Box(Modifier.stagger(6)) { TabAnimStage(ui, settings, ready) }
+
         Text(
             tr(
                 "الاختيار ينطبق فوراً على كل حركات التطبيق.",
                 "Your choice applies instantly to every animation in the app."
             ),
             color = ui.subText, fontSize = 13.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).stagger(4)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).stagger(7)
         )
+    }
+}
+
+@Composable
+private fun SectionLabel(ui: UiCtx, title: String, sub: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, color = ui.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(sub, color = ui.subText, fontSize = 14.sp)
     }
 }
 
@@ -481,6 +526,238 @@ private fun MiniPhone(ui: UiCtx, speed: AnimSpeed, selected: Boolean, clock: Sta
 }
 
 /* ------------------------------------------------------------------ */
+/*  انيميشن التنقل بين التبويبات: الموجة (الأساسي) / انزلاق جانبي       */
+/* ------------------------------------------------------------------ */
+private const val TabStepMs = 2000f      // كل خطوة: صفحة ثابتة ثم انتقال للتالية
+private const val TabCycleMs = 8000f     // 4 خطوات
+private const val TabGoMs = 500f         // لحظة بدء الانتقال داخل الخطوة
+/** التسلسل المعروض: الأبعاد ← الإعدادات ← الحجم ← الصيغة ← الأبعاد (فيه دخول من اليمين ومن اليسار) */
+private val TabSeq = intArrayOf(0, 3, 1, 2)
+
+/** مكان زر التبويب بالشريط السفلي المصغّر (نسبة من العرض): بالعربي الأبعاد يمين، وبالإنجليزي يسار */
+private fun tabX(i: Int, rtl: Boolean): Float = if (rtl) 0.815f - 0.21f * i else 0.185f + 0.21f * i
+
+/** صفحة مصغّرة لكل تبويب (تخطيط مختلف لكل وحدة حتى يبين التبديل) */
+private fun DrawScope.drawMiniPage(i: Int, card: Color, text: Color, accent: Color, a: Float = 1f) {
+    val w = size.width
+    val h = size.height
+    fun rr(c: Color, x: Float, y: Float, bw: Float, bh: Float, r: Float) =
+        drawRoundRect(c, Offset(w * x, h * y), Size(w * bw, h * bh), CornerRadius(w * r))
+    val cardA = card.copy(alpha = a)
+    val line = text.copy(alpha = 0.22f * a)
+    rr(text.copy(alpha = 0.85f * a), 0.10f, 0.07f, 0.28f + 0.06f * i, 0.034f, 0.02f)
+    when (i) {
+        0 -> { // الأبعاد: بطاقة بثلاث صفوف + حقلين
+            rr(cardA, 0.08f, 0.16f, 0.84f, 0.34f, 0.09f)
+            for (k in 0..2) {
+                val y = 0.22f + k * 0.105f
+                drawCircle(accent.copy(alpha = 0.85f * a), w * 0.04f, Offset(w * 0.19f, h * y))
+                rr(line, 0.29f, y - 0.013f, 0.45f, 0.026f, 0.015f)
+            }
+            rr(cardA, 0.08f, 0.54f, 0.40f, 0.13f, 0.07f)
+            rr(cardA, 0.52f, 0.54f, 0.40f, 0.13f, 0.07f)
+        }
+        1 -> { // الحجم: صورة + سلايدرين
+            rr(accent.copy(alpha = 0.35f * a), 0.08f, 0.16f, 0.84f, 0.30f, 0.09f)
+            drawCircle(accent.copy(alpha = 0.9f * a), w * 0.07f, Offset(w * 0.5f, h * 0.31f))
+            for (k in 0..1) {
+                val y = 0.53f + k * 0.09f
+                rr(cardA, 0.08f, y, 0.84f, 0.045f, 0.02f)
+                drawCircle(accent.copy(alpha = a), w * 0.035f, Offset(w * (0.3f + 0.3f * k), h * (y + 0.0225f)))
+            }
+        }
+        2 -> { // الصيغة: ثلاث شرائح + بطاقة
+            for (k in 0..2) {
+                rr(if (k == 1) accent.copy(alpha = 0.9f * a) else cardA, 0.08f + 0.29f * k, 0.16f, 0.26f, 0.12f, 0.06f)
+            }
+            rr(cardA, 0.08f, 0.34f, 0.84f, 0.30f, 0.09f)
+            for (k in 0..2) rr(line, 0.16f, 0.40f + k * 0.075f, 0.62f - 0.1f * k, 0.026f, 0.015f)
+        }
+        else -> { // الإعدادات: أيقونة + قائمة ملونة
+            drawCircle(accent.copy(alpha = 0.9f * a), w * 0.08f, Offset(w * 0.5f, h * 0.21f))
+            rr(cardA, 0.08f, 0.34f, 0.84f, 0.42f, 0.09f)
+            val cols = listOf(IosColors.Orange, IosColors.Blue, IosColors.Green, IosColors.Purple)
+            for (k in 0..3) {
+                val y = 0.385f + k * 0.1f
+                rr(cols[k].copy(alpha = a), 0.14f, y, 0.09f, 0.055f, 0.025f)
+                rr(line, 0.28f, y + 0.015f, 0.5f - 0.05f * k, 0.026f, 0.015f)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawMiniTabBar(sel: Int, rtl: Boolean, accent: Color, card: Color, text: Color) {
+    val w = size.width
+    val h = size.height
+    drawRoundRect(card, Offset(w * 0.08f, h * 0.88f), Size(w * 0.84f, h * 0.09f), CornerRadius(h * 0.045f))
+    for (i in 0..3) {
+        val cx = w * tabX(i, rtl)
+        val cy = h * 0.925f
+        if (i == sel) {
+            drawRoundRect(accent, Offset(cx - w * 0.085f, cy - h * 0.032f), Size(w * 0.17f, h * 0.064f), CornerRadius(h * 0.032f))
+        } else {
+            drawCircle(text.copy(alpha = 0.35f), w * 0.022f, Offset(cx, cy))
+        }
+    }
+}
+
+/** معاينة التنقل بين التبويبات عند الزمن t من الدورة المشتركة: نفس مدد ومنحنيات الانتقال الحقيقي × مضروب السرعة */
+private fun DrawScope.drawTabPreview(
+    slide: Boolean, t: Float, f: Float, rtl: Boolean, accent: Color, card: Color, text: Color
+) {
+    val w = size.width
+    val h = size.height
+    val step = (t / TabStepMs).toInt().coerceIn(0, 3)
+    val local = t - step * TabStepMs
+    val cur = TabSeq[step]
+    val next = TabSeq[(step + 1) % 4]
+    val dur = (if (slide) TAB_SLIDE_MS else TAB_WAVE_MS) * f
+    val x = ((local - TabGoMs) / dur).coerceIn(0f, 1f)
+    val p = if (slide) TAB_SLIDE_EASE.transform(x) else WAVE.transform(x)
+    when {
+        local < TabGoMs -> drawMiniPage(cur, card, text, accent)
+        x >= 1f -> drawMiniPage(next, card, text, accent)
+        slide -> {
+            // الصفحة الجديدة تدخل من جانبها: الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار
+            val dir = if (next >= 2) 1f else -1f
+            val nx = dir * w * (1f - p)
+            val l = if (dir > 0f) 0f else w * p
+            val r = if (dir > 0f) w * (1f - p) else w
+            clipRect(l, 0f, r, h) {
+                translate(left = -dir * w * 0.25f * p) {
+                    scale(1f - 0.06f * p, pivot = Offset(w / 2f, h / 2f)) {
+                        drawMiniPage(cur, card, text, accent, a = 1f - 0.6f * p)
+                    }
+                }
+            }
+            translate(left = nx) { drawMiniPage(next, card, text, accent) }
+        }
+        else -> {
+            // موجة دائرية تنتشر من زر التبويب
+            val c = Offset(w * tabX(next, rtl), h * 0.925f)
+            val startR = w * 0.06f
+            val maxR = hypot(max(c.x, w - c.x), max(c.y, h - c.y)) + w * 0.1f
+            val rad = startR + (maxR - startR) * p
+            val circle = Path().apply { addOval(Rect(c, rad)) }
+            clipPath(circle, ClipOp.Difference) {
+                scale(1f - 0.08f * p, pivot = c) { drawMiniPage(cur, card, text, accent, a = 1f - 0.55f * p) }
+            }
+            clipPath(circle) {
+                scale(1.04f - 0.04f * p, pivot = c) { drawMiniPage(next, card, text, accent) }
+            }
+            drawCircle(accent.copy(alpha = 0.8f * (1f - p)), rad, c, style = Stroke(w * 0.012f))
+        }
+    }
+    drawMiniTabBar(if (local >= TabGoMs) next else cur, rtl, accent, card, text)
+}
+
+@Composable
+private fun TabAnimStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
+    // ساعة وحدة للخيارين: يبدأون ويتبدلون بنفس اللحظة بعد ما تكتمل الواجهة
+    val clock = remember { mutableStateOf(0f) }
+    LaunchedEffect(ready) {
+        clock.value = 0f
+        if (ready) {
+            var start = -1L
+            while (true) {
+                withFrameNanos { n ->
+                    if (start < 0L) start = n
+                    clock.value = ((n - start) / 1_000_000f) % TabCycleMs
+                }
+            }
+        }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val shape = RoundedCornerShape(30.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(ui.cardBg)
+            .background(
+                Brush.verticalGradient(
+                    listOf(ui.accent.copy(alpha = if (ui.dark) 0.22f else 0.14f), Color.Transparent)
+                )
+            )
+            .padding(horizontal = 14.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(ui.accent))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                tr("معاينة التنقل", "Navigation preview"),
+                color = ui.subText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.weight(1f)) {
+                TabAnimOption(
+                    ui, slide = false, selected = settings.tabAnim == 0, clock = clock,
+                    speed = settings.animSpeed, rtl = rtl,
+                    title = tr("الموجة", "Ripple"),
+                    caption = tr("الأساسي · تنتشر من زر التبويب", "Default · spreads from the tab")
+                ) { settings.updateTabAnim(0) }
+            }
+            Box(Modifier.weight(1f)) {
+                TabAnimOption(
+                    ui, slide = true, selected = settings.tabAnim == 1, clock = clock,
+                    speed = settings.animSpeed, rtl = rtl,
+                    title = tr("انزلاق جانبي", "Side slide"),
+                    caption = tr("الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار", "Format & Settings from the right, Dimensions & Size from the left")
+                ) { settings.updateTabAnim(1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabAnimOption(
+    ui: UiCtx,
+    slide: Boolean,
+    selected: Boolean,
+    clock: State<Float>,
+    speed: AnimSpeed,
+    rtl: Boolean,
+    title: String,
+    caption: String,
+    onClick: () -> Unit
+) {
+    val sel by animateFloatAsState(if (selected) 1f else 0f, tween(320), label = "tabOptSel")
+    val phoneShape = RoundedCornerShape(20.dp)
+    val screenBg = if (ui.dark) Color.Black else Color(0xFFF4F4F7)
+    val card = ui.cardBg
+    val f = speed.factor
+    Column(
+        Modifier
+            .graphicsLayer {
+                alpha = 0.55f + 0.45f * sel
+                val s = 0.96f + 0.04f * sel
+                scaleX = s
+                scaleY = s
+            }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.62f)
+                .clip(phoneShape)
+                .background(screenBg)
+                .border(2.dp, lerpC(ui.text.copy(alpha = 0.16f), ui.accent, sel), phoneShape)
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawTabPreview(slide, clock.value, f, rtl, ui.accent, card, ui.text)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(title, color = lerpC(ui.text, ui.accent, sel), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(caption, color = ui.subText, fontSize = 12.sp, textAlign = TextAlign.Center)
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /*  اللوحة: قراءة السرعة + المدة + شريط الاختيار                       */
 /* ------------------------------------------------------------------ */
 @Composable
@@ -605,7 +882,7 @@ private fun AnimSpeedRowContent(ui: UiCtx, settings: SettingsStore) {
     ) {
         IosIcon(R.drawable.ic_row_speed, IosColors.Orange)
         Spacer(Modifier.width(12.dp))
-        Text(tr("سرعة الانيميشن", "Animation speed"), color = ui.text, fontSize = 17.sp, maxLines = 1)
+        Text(tr("الإنيميشن", "Animation"), color = ui.text, fontSize = 17.sp, maxLines = 1)
         Spacer(Modifier.weight(1f))
         Text(settings.animSpeed.label, color = ui.subText, fontSize = 17.sp, maxLines = 1)
         Spacer(Modifier.width(6.dp))

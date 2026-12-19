@@ -82,6 +82,9 @@ class SettingsStore(context: Context) {
     /** سرعة الانيميشن: 0.5x أسرع، 1x الافتراضي، 1.2x أبطأ. تنطبق على كل انيميشنات التطبيق. */
     var animSpeed by mutableStateOf(AnimSpeed.fromIndex(prefs.getInt("anim_speed", AnimSpeed.Normal.ordinal)))
         private set
+    /** انيميشن التنقل بين التبويبات: 0 = الموجة (الأساسي)، 1 = انزلاق جانبي (الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار) */
+    var tabAnim by mutableIntStateOf(prefs.getInt("tab_anim", 0).coerceIn(0, 1))
+        private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
     /**
@@ -145,6 +148,11 @@ class SettingsStore(context: Context) {
         animSpeed = value
         AnimSpeedState.factor = value.factor
         prefs.edit().putInt("anim_speed", value.ordinal).apply()
+    }
+
+    fun updateTabAnim(value: Int) {
+        tabAnim = value.coerceIn(0, 1)
+        prefs.edit().putInt("tab_anim", tabAnim).apply()
     }
 
     fun updateFormat(value: String) {

@@ -124,6 +124,11 @@ val POWER4_OUT = CubicBezierEasing(0.165f, 0.84f, 0.44f, 1f)
 /** TabReveal.WAVE */
 val WAVE = CubicBezierEasing(0.4f, 0.1f, 0.15f, 1f)
 
+/** مدد انتقال التبويبات (قبل ضربها بسرعة الانيميشن): الموجة (الأساسي) والانزلاق الجانبي. تستعملها المعاينات بواجهة الإنيميشن. */
+const val TAB_WAVE_MS = 900
+const val TAB_SLIDE_MS = 520
+val TAB_SLIDE_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
 fun seg(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
 
 fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
@@ -363,6 +368,12 @@ half4 main(float2 p) {
 }
 """
 
+/** مستطيل (للانزلاق الجانبي): الصفحة القديمة تظهر بس بالجزء اللي ما غطّته الصفحة الجديدة. */
+private class RectClip(val rect: Rect) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rectangle(rect)
+}
+
 private class CircleAt(val c: Offset, val r: Float) : Shape {
     override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline =
         Outline.Generic(Path().apply { addOval(Rect(c, r)) })
@@ -400,11 +411,16 @@ fun TabRevealHost(
      */
     background: (@Composable () -> Unit)? = null,
     backgroundWave: Boolean = true,
+    /** true = الصفحة الجديدة تنزلق من الجانب (الصيغة والإعدادات من اليمين، الأبعاد والحجم من اليسار) بدل الموجة */
+    slide: Boolean = false,
     page: @Composable (index: Int, revealBase: Int) -> Unit
 ) {
     var current by remember { mutableIntStateOf(selectedTab) }
     var old by remember { mutableStateOf<Int?>(null) }
     var switched by remember { mutableStateOf(false) }
+    // أسلوب الانتقال الجاري حالياً (يتثبت لحظة بدايته، فتغيير الخيار بنص الانتقال ما يخربه) واتجاه الانزلاق
+    var activeSlide by remember { mutableStateOf(false) }
+    var slideDir by remember { mutableStateOf(1f) }
     var hostSize by remember { mutableStateOf(IntSize.Zero) }
     var center by remember { mutableStateOf(Offset.Zero) }
     val progress = remember { Animatable(0f) }
@@ -417,15 +433,22 @@ fun TabRevealHost(
         val c = tabCenter(selectedTab)
         progress.snapTo(0f)
         switched = true
-        if (c == null || hostSize == IntSize.Zero) {          // no wave: plain switch
+        if (hostSize == IntSize.Zero || (!slide && c == null)) {   // no animation: plain switch
             old = null
             current = selectedTab
             return@LaunchedEffect
         }
-        center = c
+        activeSlide = slide
+        // الصيغة والإعدادات تدخل من يمين الشاشة، والأبعاد والحجم من يسارها
+        slideDir = if (selectedTab >= 2) 1f else -1f
+        center = c ?: Offset.Zero
         old = current                                      // an unfinished change ends right here
         current = selectedTab
-        progress.animateTo(1f, tween(900, easing = WAVE))  // WAVE, 900 ms
+        if (slide) {
+            progress.animateTo(1f, tween(TAB_SLIDE_MS, easing = TAB_SLIDE_EASE))
+        } else {
+            progress.animateTo(1f, tween(TAB_WAVE_MS, easing = WAVE))  // WAVE, 900 ms
+        }
         old = null
     }
 
@@ -436,7 +459,7 @@ fun TabRevealHost(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        if (!animating || !backgroundWave || Build.VERSION.SDK_INT < 33 || bgWave == null) {
+                        if (!animating || activeSlide || !backgroundWave || Build.VERSION.SDK_INT < 33 || bgWave == null) {
                             renderEffect = null
                             return@graphicsLayer
                         }
@@ -474,6 +497,15 @@ fun TabRevealHost(
                         .fillMaxSize()
                         .graphicsLayer {
                             if (!animating || isNew) return@graphicsLayer
+                            if (activeSlide) {
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val sh = hostSize.height.toFloat().coerceAtLeast(1f)
+                                val st = progress.value
+                                clip = true
+                                shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * (1f - st), sh))
+                                else RectClip(Rect(sw * st, 0f, sw, sh))
+                                return@graphicsLayer
+                            }
                             val t = progress.value
                             val cx = center.x
                             val cy = center.y
@@ -493,6 +525,28 @@ fun TabRevealHost(
                         .fillMaxSize()
                         .graphicsLayer {
                             if (!animating) return@graphicsLayer
+                            if (activeSlide) {
+                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                val st = progress.value
+                                if (isNew) {
+                                    // الصفحة الجديدة تدخل من جانبها لين تستقر
+                                    translationX = slideDir * sw * (1f - st)
+                                } else {
+                                    // القديمة تنسحب بالاتجاه المعاكس أبطأ (بارالاكس) وتخفت وتتغبش شوي
+                                    val k = 1f - 0.06f * st
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = -slideDir * sw * 0.25f * st
+                                    alpha = 1f - 0.6f * st
+                                    val b = 8.dp.toPx() * st
+                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
+                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                            b, b, android.graphics.Shader.TileMode.CLAMP
+                                        ).asComposeRenderEffect()
+                                    }
+                                }
+                                return@graphicsLayer
+                            }
                             val t = progress.value
                             val cx = center.x
                             val cy = center.y
@@ -557,7 +611,7 @@ fun TabRevealHost(
         }
 
         // The ring of light on the wave front: a wide soft halo and a thin line on top.
-        if (animating) {
+        if (animating && !activeSlide) {
             Canvas(Modifier.fillMaxSize()) {
                 val t = progress.value
                 if (t >= 1f) return@Canvas

@@ -249,7 +249,8 @@ fun App(settings: SettingsStore) {
                                 )
                             }
                         },
-                        backgroundWave = settings.bgStyle != 0
+                        backgroundWave = settings.bgStyle != 0,
+                        slide = settings.tabAnim == 1
                     ) { index, revealBase ->
                         when (index) {
                             0 -> ResizeScreen(uiForContent, settings, revealBase)
