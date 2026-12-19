@@ -135,49 +135,64 @@ val TAB_CUBE_EASE = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
 const val TAB_DEPTH_MS = 600
 val TAB_DEPTH_EASE = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 
-/** تراكب (الجديدة تنزلق فوق القديمة مع ارتداد خفيف) وسائل (حافة منتفخة تكشف الصفحة). */
-const val TAB_STACK_MS = 620
-val TAB_STACK_EASE = CubicBezierEasing(0.34f, 1.2f, 0.64f, 1f)
-const val TAB_LIQUID_MS = 720
-val TAB_LIQUID_EASE = CubicBezierEasing(0.55f, 0f, 0.15f, 1f)
+/** قلب (الصفحة تنقلب بمكانها بدون انزلاق) وفسيفساء (مربعات صغيرة تنكشف بالتتابع). */
+const val TAB_FLIP_MS = 700
+val TAB_FLIP_EASE = CubicBezierEasing(0.45f, 0f, 0.25f, 1f)
+const val TAB_MOSAIC_MS = 800
+val TAB_MOSAIC_EASE = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
-/** المدة والمنحنى لكل أسلوب: 0 موجة، 1 انزلاق، 2 مكعب، 3 عمق، 4 تراكب، 5 سائل */
+/** المدة والمنحنى لكل أسلوب: 0 موجة، 1 انزلاق، 2 مكعب، 3 عمق، 4 قلب، 5 فسيفساء */
 fun tabStyleMs(style: Int): Int = when (style) {
-    1 -> TAB_SLIDE_MS; 2 -> TAB_CUBE_MS; 3 -> TAB_DEPTH_MS; 4 -> TAB_STACK_MS; 5 -> TAB_LIQUID_MS; else -> TAB_WAVE_MS
+    1 -> TAB_SLIDE_MS; 2 -> TAB_CUBE_MS; 3 -> TAB_DEPTH_MS; 4 -> TAB_FLIP_MS; 5 -> TAB_MOSAIC_MS; else -> TAB_WAVE_MS
 }
 fun tabStyleEase(style: Int): CubicBezierEasing = when (style) {
-    1 -> TAB_SLIDE_EASE; 2 -> TAB_CUBE_EASE; 3 -> TAB_DEPTH_EASE; 4 -> TAB_STACK_EASE; 5 -> TAB_LIQUID_EASE; else -> WAVE
+    1 -> TAB_SLIDE_EASE; 2 -> TAB_CUBE_EASE; 3 -> TAB_DEPTH_EASE; 4 -> TAB_FLIP_EASE; 5 -> TAB_MOSAIC_EASE; else -> WAVE
 }
+
+const val MOSAIC_COLS = 6
 
 /**
- * منطقة الصفحة الجديدة بأسلوب "سائل": الحافة الأمامية تتقدم من جهة الدخول وبنصها انتفاخ يكبر ويصغر (sin)،
- * فتبان كأنها قطرة سائل تكشف الصفحة. d = +1 تدخل من اليمين، -1 من اليسار. p = التقدم.
+ * منطقة "الفسيفساء": شبكة مربعات، كل مربع يكبر من مركزه (من نقطة لحجمه الكامل) بتأخير يعتمد على بعده عن جهة الدخول،
+ * فتنكشف الصفحة الجديدة بشكل قطري من جهة المؤشر. d = +1 تبدأ من اليمين، -1 من اليسار.
+ * outside = true: الشاشة كلها ناقص المربعات (للصفحة القديمة)، بدون توسيع عشان ما تتداخل المربعات.
  */
-fun liquidEdgePath(d: Float, p: Float, w: Float, h: Float): Path {
+fun mosaicPath(d: Float, p: Float, w: Float, h: Float, outside: Boolean): Path {
+    val cols = MOSAIC_COLS
+    val tile = w / cols
+    val rows = kotlin.math.ceil(h / tile).toInt().coerceAtLeast(1)
+    val total = (cols - 1) + (rows - 1) * 0.5f
     val q = p.coerceIn(0f, 1f)
-    val bulge = kotlin.math.sin(Math.PI * q).toFloat() * 0.16f * w
-    val edge = w * (1f - q)
-    fun fx(x: Float) = if (d > 0f) x else w - x
-    return Path().apply {
-        moveTo(fx(w + 1f), 0f)
-        lineTo(fx(edge), 0f)
-        quadraticBezierTo(fx(edge - 2f * bulge), h * 0.5f, fx(edge), h)
-        lineTo(fx(w + 1f), h)
-        close()
+    val path = Path()
+    if (outside) {
+        path.fillType = PathFillType.EvenOdd
+        path.addRect(Rect(0f, 0f, w, h))
     }
+    val grow = if (outside) 0f else 0.5f   // تداخل نص بكسل يمنع خطوط شعرية بين المربعات المكتملة
+    for (r in 0 until rows) {
+        for (c in 0 until cols) {
+            val order = if (d > 0f) (cols - 1 - c) else c
+            val delay = (order + r * 0.5f) / total
+            val x = ((q - delay * 0.55f) / 0.45f).coerceIn(0f, 1f)
+            val t = x * x * (3f - 2f * x)
+            if (t <= 0.001f) continue
+            val half = tile * t / 2f + grow
+            val cx = c * tile + tile / 2f
+            val cy = r * tile + tile / 2f
+            val rad = (tile * 0.28f * (1f - t)).coerceAtLeast(0f)
+            path.addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    cx - half, cy - half, cx + half, cy + half,
+                    androidx.compose.ui.geometry.CornerRadius(rad)
+                )
+            )
+        }
+    }
+    return path
 }
 
-private class LiquidClip(val d: Float, val p: Float, val outside: Boolean) : Shape {
-    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val liquid = liquidEdgePath(d, p, size.width, size.height)
-        if (!outside) return Outline.Generic(liquid)
-        // القديمة تظهر بس برا منطقة الجديدة، فما يبان لها طيف من خلال الأماكن الفاضية
-        return Outline.Generic(Path().apply {
-            fillType = PathFillType.EvenOdd
-            addRect(Rect(Offset.Zero, size))
-            addPath(liquid)
-        })
-    }
+private class MosaicClip(val d: Float, val p: Float, val outside: Boolean) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Generic(mosaicPath(d, p, size.width, size.height, outside))
 }
 
 fun seg(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
@@ -463,7 +478,7 @@ fun TabRevealHost(
     background: (@Composable () -> Unit)? = null,
     backgroundWave: Boolean = true,
     /**
-     * أسلوب الانتقال: 0 = موجة، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق (تركيز وغبش)، 4 = تراكب، 5 = سائل.
+     * أسلوب الانتقال: 0 = موجة، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق (تركيز وغبش)، 4 = قلب، 5 = فسيفساء.
      * الأساليب 1 إلى 5 تتبع مؤشر الشريط السفلي: المؤشر يسار ← الصفحة تطلع من اليمين، المؤشر يمين ← من اليسار.
      */
     style: Int = 0,
@@ -560,10 +575,10 @@ fun TabRevealHost(
                         .graphicsLayer {
                             if (!animating) return@graphicsLayer
                             if (isNew) {
-                                // أسلوب سائل: الصفحة الجديدة تظهر داخل الحافة السائلة بس
+                                // أسلوب فسيفساء: الصفحة الجديدة تظهر داخل المربعات بس
                                 if (activeStyle == 5) {
                                     clip = true
-                                    shape = LiquidClip(slideDir, progress.value, outside = false)
+                                    shape = MosaicClip(slideDir, progress.value, outside = false)
                                 }
                                 return@graphicsLayer
                             }
@@ -575,15 +590,10 @@ fun TabRevealHost(
                                     clip = true
                                     shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * (1f - st), sh))
                                     else RectClip(Rect(sw * st, 0f, sw, sh))
-                                } else if (activeStyle == 4) {
-                                    // تراكب: القديمة تظهر بس قدام الحافة الأمامية للجديدة
-                                    val e = (1f - st).coerceIn(0f, 1f)
-                                    clip = true
-                                    shape = if (slideDir > 0f) RectClip(Rect(0f, 0f, sw * e, sh))
-                                    else RectClip(Rect(sw * (1f - e), 0f, sw, sh))
                                 } else if (activeStyle == 5) {
+                                    // القديمة تظهر بس برا المربعات، فما يبان لها طيف من خلال الأماكن الفاضية
                                     clip = true
-                                    shape = LiquidClip(slideDir, st, outside = true)
+                                    shape = MosaicClip(slideDir, st, outside = true)
                                 }
                                 return@graphicsLayer
                             }
@@ -607,54 +617,33 @@ fun TabRevealHost(
                         .graphicsLayer {
                             if (!animating) return@graphicsLayer
                             if (activeStyle == 4) {
-                                // تراكب: الجديدة تنزلق فوق القديمة بارتداد خفيف وتكبر شوي، والقديمة تصغر وتتراجع وتتغبش
-                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
-                                val st = progress.value
-                                val sc = st.coerceIn(0f, 1f)
+                                // قلب: الصفحة تنقلب بمكانها حول محورها العمودي. بالنص الأول تدور القديمة لين تصير شفرة،
+                                // وبالنص الثاني تكمل الجديدة الدورة. اتجاه الدوران يتبع مؤشر الشريط.
+                                val st = progress.value.coerceIn(0f, 1f)
                                 val d = slideDir
+                                cameraDistance = 14f * density
+                                val dip = 1f - 0.08f * kotlin.math.sin(Math.PI * st).toFloat()
+                                scaleX = dip
+                                scaleY = dip
                                 if (isNew) {
-                                    val k = 0.96f + 0.04f * st
-                                    scaleX = k
-                                    scaleY = k
-                                    translationX = d * sw * (1f - st)
-                                    clip = true
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape((40.dp.toPx() * (1f - sc)).coerceAtLeast(0f))
+                                    if (st < 0.5f) alpha = 0f else rotationY = -d * 180f * (1f - st)
                                 } else {
-                                    val k = 1f - 0.12f * sc
-                                    scaleX = k
-                                    scaleY = k
-                                    translationX = -d * sw * 0.18f * sc
-                                    alpha = 1f - 0.45f * sc
-                                    clip = true
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(40.dp.toPx() * sc)
-                                    val b = 6.dp.toPx() * sc
-                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
-                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                            b, b, android.graphics.Shader.TileMode.CLAMP
-                                        ).asComposeRenderEffect()
-                                    }
+                                    if (st >= 0.5f) alpha = 0f else rotationY = d * 180f * st
                                 }
                                 return@graphicsLayer
                             }
                             if (activeStyle == 5) {
-                                // سائل: القصّ يتم بالطبقة الخارجية، وهنا حركة المحتوى (بارالاكس ناعم)
-                                val sw = hostSize.width.toFloat().coerceAtLeast(1f)
+                                // فسيفساء: القصّ بالطبقة الخارجية، وهنا الجديدة تتقلص من تكبير خفيف والقديمة تتراجع شوي
                                 val st = progress.value.coerceIn(0f, 1f)
-                                val d = slideDir
                                 if (isNew) {
-                                    translationX = d * sw * 0.18f * (1f - st)
+                                    val k = 1.08f - 0.08f * st
+                                    scaleX = k
+                                    scaleY = k
                                 } else {
                                     val k = 1f - 0.05f * st
                                     scaleX = k
                                     scaleY = k
-                                    translationX = -d * sw * 0.12f * st
-                                    alpha = 1f - 0.5f * st
-                                    val b = 6.dp.toPx() * st
-                                    if (Build.VERSION.SDK_INT >= 31 && b >= 0.5f) {
-                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                            b, b, android.graphics.Shader.TileMode.CLAMP
-                                        ).asComposeRenderEffect()
-                                    }
+                                    alpha = 1f - 0.4f * st
                                 }
                                 return@graphicsLayer
                             }

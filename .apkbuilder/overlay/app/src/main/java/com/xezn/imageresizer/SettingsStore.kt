@@ -82,7 +82,7 @@ class SettingsStore(context: Context) {
     /** سرعة الانيميشن: 0.5x أسرع، 1x الافتراضي، 1.2x أبطأ. تنطبق على كل انيميشنات التطبيق. */
     var animSpeed by mutableStateOf(AnimSpeed.fromIndex(prefs.getInt("anim_speed", AnimSpeed.Normal.ordinal)))
         private set
-    /** انيميشن التنقل بين التبويبات: 0 = الموجة (الأساسي)، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق، 4 = تراكب، 5 = سائل. الأساليب 1-5 تتبع اتجاه مؤشر الشريط السفلي */
+    /** انيميشن التنقل بين التبويبات: 0 = الموجة (الأساسي)، 1 = انزلاق جانبي، 2 = مكعب ثلاثي الأبعاد، 3 = عمق، 4 = قلب، 5 = فسيفساء. الأساليب 1-5 تتبع اتجاه مؤشر الشريط السفلي */
     var tabAnim by mutableIntStateOf(prefs.getInt("tab_anim", 0).coerceIn(0, 5))
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))

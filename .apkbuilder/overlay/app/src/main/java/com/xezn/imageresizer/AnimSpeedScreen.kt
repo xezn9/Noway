@@ -92,7 +92,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xezn.imageresizer.anim.liquidEdgePath
+import com.xezn.imageresizer.anim.mosaicPath
 import com.xezn.imageresizer.anim.seg
 import com.xezn.imageresizer.anim.tabStyleEase
 import com.xezn.imageresizer.anim.tabStyleMs
@@ -650,41 +650,28 @@ private fun DrawScope.drawTabPreview(
             }
         }
         style == 4 -> {
-            // تراكب: الجديدة تنزلق فوق القديمة (ارتداد خفيف) والقديمة تصغر وتتراجع
-            val pc = p.coerceIn(0f, 1f)
-            val e = (1f - p).coerceIn(0f, 1f)
-            val l = if (dir > 0f) 0f else w * (1f - e)
-            val r = if (dir > 0f) w * e else w
-            clipRect(l, 0f, r, h) {
-                translate(left = -dir * w * 0.18f * pc) {
-                    scale(1f - 0.12f * pc, pivot = Offset(w / 2f, h / 2f)) {
-                        drawMiniPage(cur, card, text, accent, a = 1f - 0.45f * pc)
-                    }
-                }
-            }
-            translate(left = dir * w * (1f - p)) {
-                scale(0.96f + 0.04f * p, pivot = Offset(w / 2f, h / 2f)) {
-                    drawMiniPage(next, card, text, accent)
-                }
+            // قلب: الصفحة تنقلب بمكانها (نص الحركة للقديمة ونصها للجديدة)، نقرّبها بتضييق العرض
+            val first = p < 0.5f
+            val ang = if (first) 180.0 * p else 180.0 * (1f - p)
+            val cs = cos(Math.toRadians(ang)).toFloat().coerceAtLeast(0f)
+            val dip = 1f - 0.08f * kotlin.math.sin(Math.PI * p).toFloat()
+            scale(cs * dip, (0.9f + 0.1f * cs) * dip, pivot = Offset(w / 2f, h / 2f)) {
+                drawMiniPage(if (first) cur else next, card, text, accent)
             }
         }
         style == 5 -> {
-            // سائل: حافة منتفخة تكشف الصفحة الجديدة، والقديمة تتراجع ببطء
-            val liquid = liquidEdgePath(dir, p, w, h)
-            val outside = Path().apply {
-                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                addRect(Rect(0f, 0f, w, h))
-                addPath(liquid)
-            }
-            clipPath(outside) {
-                translate(left = -dir * w * 0.12f * p) {
-                    scale(1f - 0.05f * p, pivot = Offset(w / 2f, h / 2f)) {
-                        drawMiniPage(cur, card, text, accent, a = 1f - 0.5f * p)
-                    }
+            // فسيفساء: مربعات تنكشف بالتتابع قطرياً من جهة المؤشر
+            val inPath = mosaicPath(dir, p, w, h, false)
+            val outPath = mosaicPath(dir, p, w, h, true)
+            clipPath(outPath) {
+                scale(1f - 0.05f * p, pivot = Offset(w / 2f, h / 2f)) {
+                    drawMiniPage(cur, card, text, accent, a = 1f - 0.4f * p)
                 }
             }
-            clipPath(liquid) {
-                translate(left = dir * w * 0.18f * (1f - p)) { drawMiniPage(next, card, text, accent) }
+            clipPath(inPath) {
+                scale(1.08f - 0.08f * p, pivot = Offset(w / 2f, h / 2f)) {
+                    drawMiniPage(next, card, text, accent)
+                }
             }
         }
         style == 1 -> {
@@ -763,8 +750,8 @@ private fun TabAnimStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
             Triple(1, tr("انزلاق جانبي", "Side slide"), tr("تتبع مؤشر الشريط · المؤشر يسار تطلع من اليمين، والمؤشر يمين تطلع من اليسار", "Follows the bar indicator · indicator left: enters from the right, indicator right: enters from the left")),
             Triple(2, tr("مكعب", "3D cube"), tr("الصفحات تدور كوجوه مكعب باتجاه المؤشر", "Pages turn like cube faces toward the indicator")),
             Triple(3, tr("عمق", "Depth"), tr("الصفحة تقرب وتتوضح بتركيز وغبش ناعم", "Pages pull into focus with a soft blur")),
-            Triple(4, tr("تراكب", "Stack"), tr("الجديدة تنزلق فوق القديمة اللي تصغر وتتراجع", "The new page glides over the old one as it shrinks back")),
-            Triple(5, tr("سائل", "Liquid"), tr("حافة سائلة منتفخة تكشف الصفحة باتجاه المؤشر", "A bulging liquid edge reveals the page toward the indicator"))
+            Triple(4, tr("قلب", "Flip"), tr("الصفحة تنقلب بمكانها وتنكشف الجديدة من ظهرها", "The page flips in place and the new one appears on its back")),
+            Triple(5, tr("فسيفساء", "Mosaic"), tr("مربعات صغيرة تنكشف بالتتابع من جهة المؤشر", "Small tiles reveal one after another from the indicator's side"))
         )
         for (rowOpts in options.chunked(2)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
