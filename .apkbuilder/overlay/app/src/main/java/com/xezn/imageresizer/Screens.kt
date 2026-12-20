@@ -1987,6 +1987,8 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
                 },
                 panel = { CustomAccentMenuContent(ui, settings) }
             )
+            IosDivider(ui, withIcon = false)
+            AccentPreviewRow(ui, settings.accentColor)
         }
 
         }
