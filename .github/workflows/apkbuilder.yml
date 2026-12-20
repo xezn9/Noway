@@ -62,6 +62,20 @@ jobs:
                       os.chmod(os.path.join(root, n), 0o755)
           print('تم فك المشروع: %d ملف أساسي + %d معدّل - %d محذوف' % (base_files, changed, removed))
           PY
+      - name: 'تحديد مجلد مشروع Gradle'
+        run: |
+          # يدوّر على settings.gradle(.kts) الأقرب للجذر (حتى لو المشروع داخل مجلد فرعي)
+          FILE="$(find . -maxdepth 4 \( -name settings.gradle -o -name settings.gradle.kts \) -not -path './.git/*' \
+            | awk -F/ '{print NF" "$0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$FILE" ]; then
+            echo "::error::ما لقيت settings.gradle أو settings.gradle.kts في المستودع. المشروع غير مرفوع أو ما انفك من الـ zip."
+            echo "محتويات المستودع:"
+            find . -maxdepth 3 -not -path './.git/*' | head -n 100
+            exit 1
+          fi
+          DIR="$(dirname "$FILE")"
+          echo "مجلد المشروع: $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
       - name: 'إعداد Java 21'
         uses: actions/setup-java@v4
         with:
@@ -85,6 +99,7 @@ jobs:
           gradle-version: '9.7.1'
       - name: 'تسريع Gradle'
         run: |
+          cd "${PROJECT_DIR:-.}"
           python3 - <<'PY' || true
           import os, re
           try:
@@ -155,6 +170,7 @@ jobs:
           GRADLE_INIT
       - name: 'بناء APK (Release)'
         run: |
+          cd "$PROJECT_DIR"
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
             ./gradlew assembleRelease --stacktrace
