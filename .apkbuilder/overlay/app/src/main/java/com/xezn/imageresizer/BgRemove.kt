@@ -101,6 +101,9 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import java.nio.FloatBuffer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -150,20 +153,22 @@ private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long)
 /**
  * إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة).
  * مكتوبة بشكل عادي (blocking) وتشتغل على خيط الخلفية، حتى ما يخرّبها تصغير الكود R8 مثل coroutines المعقدة.
+ * ناخذ قناع الثقة (mask) من ML Kit ونصقله بنفسنا (حواف نظيفة بدون هالة بيضاء) بدل الصورة الجاهزة.
  */
 private object BgSegmenter {
     fun run(ctx: Context, uri: Uri): BgResult {
         val start = System.currentTimeMillis()
-        val src = ImageUtils.decodeFull(ctx, uri, 6_000_000L)
-        val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+        val src = ImageUtils.decodeFull(ctx, uri, 4_000_000L)
+        val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
         val segmenter = SubjectSegmentation.getClient(options)
         var lastMsg = ""
         try {
             for (attempt in 0..15) {
                 try {
                     val result = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)))
-                    val fg = result.foregroundBitmap
+                    val mask = result.foregroundConfidenceMask
                         ?: throw IOException(tr("ما لقيت شي بالصورة", "No subject found"))
+                    val fg = refineCutout(src, mask)
                     val bos = ByteArrayOutputStream()
                     fg.compress(Bitmap.CompressFormat.PNG, 100, bos)
                     return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start)
@@ -183,6 +188,139 @@ private object BgSegmenter {
             segmenter.close()
         }
         throw IOException(lastMsg.ifBlank { "timeout" })
+    }
+
+    /**
+     * صقل القص:
+     * 1) نشدّ القناع (smoothstep) فتختفي الأطراف الباهتة اللي فيها لون الخلفية.
+     * 2) ننحف الحافة بكسل (أو 2 للصور الكبيرة) ونعمل لها نعومة خفيفة.
+     * 3) نبدّل لون بكسلات الحافة بلون الشخص من الداخل (تنظيف التلوّث اللوني) فما تبقى حواف بيضاء.
+     */
+    private fun refineCutout(src: Bitmap, mask: FloatBuffer): Bitmap {
+        val w = src.width
+        val h = src.height
+        val n = w * h
+        mask.rewind()
+        if (mask.remaining() < n) throw IOException(tr("قناع غير صالح", "Invalid mask"))
+
+        // 1) شدّ القناع
+        val lo = 0.35f
+        val hi = 0.85f
+        var a = ByteArray(n)
+        for (i in 0 until n) {
+            val m = mask.get()
+            val t = ((m - lo) / (hi - lo)).coerceIn(0f, 1f)
+            val sm = t * t * (3f - 2f * t)
+            a[i] = (sm * 255f + 0.5f).toInt().toByte()
+        }
+
+        // 2) تنحيف + نعومة
+        val r = if (max(w, h) > 2000) 2 else 1
+        var tmp = ByteArray(n)
+        minPass(a, tmp, w, h, r, true)
+        minPass(tmp, a, w, h, r, false)
+        boxPass(a, tmp, w, h, 1, true)
+        boxPass(tmp, a, w, h, 1, false)
+
+        // 3) تنظيف لون الحواف
+        val px = IntArray(n)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        val state = ByteArray(n)   // 1 = لون موثوق، 0 = غير معروف، 2 = انملى بهذي الجولة
+        for (i in 0 until n) {
+            if ((a[i].toInt() and 0xFF) >= 245) state[i] = 1
+        }
+        for (pass in 0 until 5) {
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    val i = row + x
+                    if (state[i].toInt() != 0 || a[i].toInt() == 0) continue
+                    var rs = 0
+                    var gs = 0
+                    var bs = 0
+                    var cnt = 0
+                    val y0 = if (y > 0) y - 1 else y
+                    val y1 = if (y < h - 1) y + 1 else y
+                    val x0 = if (x > 0) x - 1 else x
+                    val x1 = if (x < w - 1) x + 1 else x
+                    for (yy in y0..y1) {
+                        for (xx in x0..x1) {
+                            val j = yy * w + xx
+                            if (state[j].toInt() == 1) {
+                                val c = px[j]
+                                rs += (c shr 16) and 0xFF
+                                gs += (c shr 8) and 0xFF
+                                bs += c and 0xFF
+                                cnt++
+                            }
+                        }
+                    }
+                    if (cnt > 0) {
+                        px[i] = (0xFF shl 24) or ((rs / cnt) shl 16) or ((gs / cnt) shl 8) or (bs / cnt)
+                        state[i] = 2
+                    }
+                }
+            }
+            for (i in 0 until n) if (state[i].toInt() == 2) state[i] = 1
+        }
+
+        // التركيب النهائي: لون نظيف + ألفا مصقولة
+        for (i in 0 until n) {
+            val al = a[i].toInt() and 0xFF
+            px[i] = if (al == 0) 0 else (al shl 24) or (px[i] and 0xFFFFFF)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun minPass(src: ByteArray, dst: ByteArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var m = 255
+                if (horizontal) {
+                    val x0 = max(0, x - r)
+                    val x1 = min(w - 1, x + r)
+                    for (k in x0..x1) {
+                        val v = src[y * w + k].toInt() and 0xFF
+                        if (v < m) m = v
+                    }
+                } else {
+                    val y0 = max(0, y - r)
+                    val y1 = min(h - 1, y + r)
+                    for (k in y0..y1) {
+                        val v = src[k * w + x].toInt() and 0xFF
+                        if (v < m) m = v
+                    }
+                }
+                dst[y * w + x] = m.toByte()
+            }
+        }
+    }
+
+    private fun boxPass(src: ByteArray, dst: ByteArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0
+                var cnt = 0
+                if (horizontal) {
+                    val x0 = max(0, x - r)
+                    val x1 = min(w - 1, x + r)
+                    for (k in x0..x1) {
+                        sum += src[y * w + k].toInt() and 0xFF
+                        cnt++
+                    }
+                } else {
+                    val y0 = max(0, y - r)
+                    val y1 = min(h - 1, y + r)
+                    for (k in y0..y1) {
+                        sum += src[k * w + x].toInt() and 0xFF
+                        cnt++
+                    }
+                }
+                dst[y * w + x] = (sum / cnt).toByte()
+            }
+        }
     }
 }
 
@@ -383,7 +521,7 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 val secs = String.format(java.util.Locale.US, "%.1f", st.tookMs / 1000.0)
                 Text(
                     tr(
-                        "النتيجة: PNG شفاف • ${formatBytes(bytes)} • $secs ث",
+                        "النتيجة: PNG شفاف • \u2066${formatBytes(bytes)}\u2069 • \u2066$secs\u2069 ث",
                         "Result: transparent PNG • ${formatBytes(bytes)} • ${secs}s"
                     ),
                     color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
