@@ -1,5 +1,10 @@
 package com.xezn.imageresizer
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -43,6 +50,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.sin
 
 /*
  * إطار آيفون 16 Pro Max (مرسوم بالكود، مأخوذ من أبعاد مكتبة telephone: viewBox 415x843)
@@ -89,17 +98,14 @@ fun IPhoneFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.(u:
                 Color(0xFFC3C3C3), Offset(4.5f * s, 1.5f * s), Size(406f * s, 840f * s),
                 CornerRadius(50.5f * s), style = Stroke(2f * s)
             )
-            drawRoundRect(
-                Color(0xFF0D0D0E), Offset(7f * s, 4f * s), Size(401f * s, 835f * s), CornerRadius(49f * s)
-            )
         }
 
         // الشاشة
         Box(
             Modifier
-                .absoluteOffset(w * 0.034f, h * 0.0132f)
-                .size(w * 0.932f, h * 0.9736f)
-                .clip(RoundedCornerShape(w * 0.122f))
+                .absoluteOffset(w * 0.0108f, h * 0.0036f)
+                .size(w * 0.9783f, h * 0.9929f)
+                .clip(RoundedCornerShape(w * 0.118f))
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides realDir) { content(u) }
         }
@@ -142,7 +148,7 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
             )
 
             Column(Modifier.fillMaxSize()) {
-                Spacer(Modifier.height(pt(62f)))
+                Spacer(Modifier.height(pt(70f)))
 
                 // العنوان
                 Column(Modifier.fillMaxWidth().padding(horizontal = pt(22f))) {
@@ -168,22 +174,54 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
                             )
                         )
                 ) {
+                    // صورة متحركة: الشمس تطلع وتنزل وتنبض، غيوم تمرّ، والجبال تتحرك بعمق (parallax)
+                    val inf = rememberInfiniteTransition(label = "photo")
+                    val t by inf.animateFloat(
+                        0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "t"
+                    )
                     Canvas(Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        drawCircle(Color.White.copy(alpha = 0.85f), h * 0.13f, Offset(w * 0.74f, h * 0.27f))
-                        val far = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(0f, h); lineTo(0f, h * 0.68f); lineTo(w * 0.28f, h * 0.42f)
-                            lineTo(w * 0.52f, h * 0.7f); lineTo(w * 0.74f, h * 0.5f); lineTo(w, h * 0.72f)
-                            lineTo(w, h); close()
+                        val tau = (2.0 * PI).toFloat()
+                        val pulse = 0.5f + 0.5f * sin(t * tau * 3f)
+
+                        // الشمس + هالة تنبض
+                        val sunX = w * 0.74f + sin(t * tau) * w * 0.035f
+                        val sunY = h * 0.27f + sin(t * tau * 2f) * h * 0.035f
+                        drawCircle(Color.White.copy(alpha = 0.14f + 0.12f * pulse), h * (0.21f + 0.03f * pulse), Offset(sunX, sunY))
+                        drawCircle(Color.White.copy(alpha = 0.88f), h * 0.13f, Offset(sunX, sunY))
+
+                        // غيوم تمرّ بسرعات مختلفة
+                        fun cloud(phase: Float, y: Float, k: Float, alpha: Float) {
+                            val cx = ((t * 1f + phase) % 1f) * (w * 1.5f) - w * 0.25f
+                            val r = h * 0.05f * k
+                            val c = Color.White.copy(alpha = alpha)
+                            drawCircle(c, r, Offset(cx - r * 1.1f, y))
+                            drawCircle(c, r * 1.35f, Offset(cx, y - r * 0.35f))
+                            drawCircle(c, r, Offset(cx + r * 1.2f, y))
+                            drawRoundRect(c, Offset(cx - r * 2.1f, y), Size(r * 4.4f, r), CornerRadius(r / 2f))
                         }
-                        drawPath(far, lerp(accent, Color.Black, 0.35f).copy(alpha = 0.9f))
-                        val near = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(0f, h); lineTo(0f, h * 0.86f); lineTo(w * 0.34f, h * 0.66f)
-                            lineTo(w * 0.62f, h * 0.88f); lineTo(w * 0.84f, h * 0.74f); lineTo(w, h * 0.9f)
-                            lineTo(w, h); close()
+                        cloud(0.00f, h * 0.20f, 1.0f, 0.55f)
+                        cloud(0.45f, h * 0.38f, 0.75f, 0.40f)
+                        cloud(0.80f, h * 0.12f, 0.6f, 0.35f)
+
+                        // الجبال البعيدة تتحرك شوي والقريبة أكثر
+                        translate(left = sin(t * tau) * w * 0.02f) {
+                            val far = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(-w * 0.05f, h); lineTo(-w * 0.05f, h * 0.68f); lineTo(w * 0.28f, h * 0.42f)
+                                lineTo(w * 0.52f, h * 0.7f); lineTo(w * 0.74f, h * 0.5f); lineTo(w * 1.05f, h * 0.72f)
+                                lineTo(w * 1.05f, h); close()
+                            }
+                            drawPath(far, lerp(accent, Color.Black, 0.35f).copy(alpha = 0.9f))
                         }
-                        drawPath(near, lerp(accent, Color.Black, 0.65f))
+                        translate(left = -sin(t * tau) * w * 0.035f) {
+                            val near = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(-w * 0.08f, h); lineTo(-w * 0.08f, h * 0.86f); lineTo(w * 0.34f, h * 0.66f)
+                                lineTo(w * 0.62f, h * 0.88f); lineTo(w * 0.84f, h * 0.74f); lineTo(w * 1.08f, h * 0.9f)
+                                lineTo(w * 1.08f, h); close()
+                            }
+                            drawPath(near, lerp(accent, Color.Black, 0.65f))
+                        }
                     }
                     Box(
                         Modifier
@@ -193,7 +231,7 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
                             .background(Color.Black.copy(alpha = 0.45f))
                             .padding(horizontal = pt(14f), vertical = pt(5f))
                     ) {
-                        Text("1920 × 1080", color = Color.White, fontSize = fs(14f), fontWeight = FontWeight.SemiBold)
+                        Text("\u202A1920 × 1080\u202C", color = Color.White, fontSize = fs(14f), fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -302,10 +340,10 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier
-                        .absoluteOffset(0.dp, pt(13f))
+                        .absoluteOffset(0.dp, pt(21f))
                         .fillMaxWidth()
                         .height(pt(31f))
-                        .padding(horizontal = pt(40f)),
+                        .padding(horizontal = pt(48f)),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {

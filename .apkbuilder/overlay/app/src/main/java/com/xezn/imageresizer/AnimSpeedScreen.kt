@@ -113,7 +113,7 @@ import kotlin.math.roundToInt
  *   - الشاشة اللي تحت (MainActivity) تتغبش وتصغر شوي بنفس تقدم الانيميشن (state.progress).
  *
  * التصميم: ثلاث "جوالات" مصغّرة تعرض انتقال الزر→واجهة كل واحد بسرعته (سباق حي)،
- * وتحتها لوحة بقراءة كبيرة للسرعة ومدة الانتقال وشريط سحب لاختيار السرعة.
+ * ومدة الانتقال تظهر بأعلى نفس البطاقة.
  *
  * الاستعمال: LocalAnimSpeedScreen.current?.open(حدود الزر بإحداثيات النافذة)
  */
@@ -307,13 +307,12 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
             ui,
             tr("السرعة", "Speed"),
             tr(
-                "هيج يصير انتقال الواجهات بكل سرعة. اضغط على الجهاز أو حرّك الشريط لاختيار السرعة.",
-                "This is how screen transitions look at each speed. Tap a phone or drag the slider to choose."
+                "هيج يصير انتقال الواجهات بكل سرعة. اضغط على الجهاز لاختيار السرعة.",
+                "This is how screen transitions look at each speed. Tap a phone to choose."
             ),
             Modifier.stagger(2)
         )
         Box(Modifier.stagger(3)) { SpeedStage(ui, settings, ready) }
-        Box(Modifier.stagger(4)) { SpeedDial(ui, settings) }
 
         // ---- انيميشن التنقل بين التبويبات ----
         SectionLabel(
@@ -436,6 +435,19 @@ private fun SpeedStage(ui: UiCtx, settings: SettingsStore, ready: Boolean) {
             Text(
                 tr("معاينة الانتقال", "Transition preview"),
                 color = ui.subText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.weight(1f))
+            // مدة الانتقال بالسرعة الحالية (تتحرك الأرقام لما تتغير السرعة)
+            val ms = (AnimOpenMs * settings.animSpeed.factor).roundToInt()
+            val msAnim by animateIntAsState(ms, tween(450), label = "speedMs")
+            Text(
+                tr("مدة الانتقال", "Transition time"),
+                color = ui.subText, fontSize = 12.sp
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "$msAnim ms", color = ui.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                style = TextStyle(textDirection = TextDirection.Ltr)
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -862,120 +874,6 @@ private fun TabAnimOption(
         Spacer(Modifier.height(10.dp))
         Text(title, color = lerpC(ui.text, ui.accent, sel), fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(caption, color = ui.subText, fontSize = 12.sp, textAlign = TextAlign.Center)
-    }
-}
-
-/* ------------------------------------------------------------------ */
-/*  اللوحة: قراءة السرعة + المدة + شريط الاختيار                       */
-/* ------------------------------------------------------------------ */
-@Composable
-private fun SpeedDial(ui: UiCtx, settings: SettingsStore) {
-    val speed = settings.animSpeed
-    val ms = (AnimOpenMs * speed.factor).roundToInt()
-    val msAnim by animateIntAsState(ms, tween(450), label = "speedMs")
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
-            .background(ui.cardBg)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                Text(tr("السرعة الحالية", "Current speed"), color = ui.subText, fontSize = 13.sp)
-                Crossfade(targetState = speed, animationSpec = tween(250), label = "speedBig") { s ->
-                    Text(s.label, color = ui.text, fontSize = 46.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(tr("مدة الانتقال", "Transition time"), color = ui.subText, fontSize = 13.sp)
-                Text(
-                    "$msAnim ms", color = ui.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                    style = TextStyle(textDirection = TextDirection.Ltr)
-                )
-            }
-        }
-        SpeedRail(ui, settings)
-        Row(Modifier.fillMaxWidth()) {
-            AnimSpeed.values().forEach { s ->
-                val cap = when (s) {
-                    AnimSpeed.Fast -> tr("أسرع", "Faster")
-                    AnimSpeed.Normal -> tr("الافتراضي", "Default")
-                    AnimSpeed.Slow -> tr("أبطأ", "Slower")
-                }
-                Text(
-                    cap, color = ui.subText, fontSize = 12.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-private fun onAccentColor(c: Color): Color =
-    if (0.299f * c.red + 0.587f * c.green + 0.114f * c.blue > 0.65f) Color(0xFF101828) else Color.White
-
-/** شريط بثلاث محطات: يتحرك المؤشر بسبرنغ، وتقدر تضغط أو تسحب. */
-@Composable
-private fun SpeedRail(ui: UiCtx, settings: SettingsStore) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val all = AnimSpeed.values()
-    val selIdx = settings.animSpeed.ordinal
-    // كل شي داخل الشريط بإحداثيات مطلقة (يسار→يمين)، ونحول للترتيب حسب لغة التطبيق
-    val selAbs = if (rtl) 2 - selIdx else selIdx
-    val thumb = remember { Animatable(selAbs.toFloat()) }
-    LaunchedEffect(selAbs) {
-        thumb.animateTo(selAbs.toFloat(), spring(dampingRatio = 0.72f, stiffness = 320f))
-    }
-    val onAccent = onAccentColor(ui.accent)
-
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(CircleShape)
-                .background(ui.fieldBg)
-                .pointerInput(rtl) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        fun pick(x: Float) {
-                            val abs = ((x / size.width) * 3f).toInt().coerceIn(0, 2)
-                            val idx = if (rtl) 2 - abs else abs
-                            if (settings.animSpeed.ordinal != idx) settings.updateAnimSpeed(all[idx])
-                        }
-                        pick(down.position.x)
-                        horizontalDrag(down.id) { change ->
-                            pick(change.position.x)
-                            change.consume()
-                        }
-                    }
-                }
-        ) {
-            val slotW = maxWidth / 3
-            // المؤشر
-            Box(
-                Modifier
-                    .absoluteOffset { IntOffset((thumb.value * slotW.toPx()).roundToInt(), 0) }
-                    .width(slotW)
-                    .fillMaxHeight()
-                    .padding(5.dp)
-                    .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(ui.accent, ui.accent.copy(alpha = 0.78f))))
-            )
-            // الأرقام فوق المؤشر
-            Row(Modifier.fillMaxSize()) {
-                for (abs in 0..2) {
-                    val idx = if (rtl) 2 - abs else abs
-                    val on = idx == selIdx
-                    val col by animateColorAsState(if (on) onAccent else ui.text, tween(250), label = "railCol")
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        Text(all[idx].label, color = col, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
     }
 }
 
