@@ -100,9 +100,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.math.ceil
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 
 /* ------------------------------------------------------------------ */
 /*  تبويب "خلفية": إزالة الخلفية عبر السيرفر (FastAPI + rembg/BiRefNet) */
@@ -141,62 +146,63 @@ private val bgSession = BgState()
 
 private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long)
 
-/** يرسل الصورة للسيرفر (multipart) ويرجع الـ PNG الشفاف */
-private object BgClient {
-    fun run(ctx: Context, uri: Uri, serverUrl: String): BgResult {
+/** إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة) */
+private object BgSegmenter {
+    suspend fun run(ctx: Context, uri: Uri): BgResult {
         val start = System.currentTimeMillis()
-        val src = ImageUtils.decodeFull(ctx, uri, 9_000_000L)
-        val hasAlpha = src.hasAlpha()
-        val payload = ByteArrayOutputStream().also {
-            if (hasAlpha) src.compress(Bitmap.CompressFormat.PNG, 100, it)
-            else src.compress(Bitmap.CompressFormat.JPEG, 92, it)
-        }.toByteArray()
-        val mime = if (hasAlpha) "image/png" else "image/jpeg"
-        val ext = if (hasAlpha) "png" else "jpg"
-
-        val endpoint = serverUrl.trim().trimEnd('/') + "/remove-bg"
-        val boundary = "----BgRemove" + System.nanoTime()
-        val conn = URL(endpoint).openConnection() as HttpURLConnection
+        val src = withContext(Dispatchers.IO) { ImageUtils.decodeFull(ctx, uri, 6_000_000L) }
+        val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+        val segmenter = SubjectSegmentation.getClient(options)
         try {
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 180_000
-            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            conn.setChunkedStreamingMode(0)
-            conn.outputStream.use { os ->
-                os.write(
-                    ("--$boundary\r\n" +
-                        "Content-Disposition: form-data; name=\"file\"; filename=\"image.$ext\"\r\n" +
-                        "Content-Type: $mime\r\n\r\n").toByteArray()
-                )
-                os.write(payload)
-                os.write("\r\n--$boundary--\r\n".toByteArray())
+            var attempt = 0
+            while (true) {
+                try {
+                    val fg = segment(segmenter, src)
+                    val bytes = withContext(Dispatchers.IO) {
+                        ByteArrayOutputStream().also { fg.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    }
+                    return BgResult(bytes, fg, System.currentTimeMillis() - start)
+                } catch (e: Exception) {
+                    // أول مرة: النموذج ينحمّل من خدمات Google، ننتظره ونعيد المحاولة
+                    val m = (e.message ?: "").lowercase()
+                    val notReady = m.contains("module") || m.contains("download")
+                    if (notReady && attempt < 15) {
+                        attempt++
+                        kotlinx.coroutines.delay(3000)
+                    } else {
+                        throw e
+                    }
+                }
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val err = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
-                throw IOException("HTTP $code ${err.take(120)}")
-            }
-            val out = conn.inputStream.use { it.readBytes() }
-            val bmp = BitmapFactory.decodeByteArray(out, 0, out.size)
-                ?: throw IOException(tr("رد السيرفر مو صورة", "The server reply isn't an image"))
-            return BgResult(out, bmp, System.currentTimeMillis() - start)
         } finally {
-            conn.disconnect()
+            segmenter.close()
         }
     }
+
+    private suspend fun segment(seg: SubjectSegmenter, bmp: Bitmap): Bitmap =
+        suspendCancellableCoroutine { cont ->
+            seg.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { r ->
+                    val fg = r.foregroundBitmap
+                    if (fg != null) cont.resume(fg)
+                    else cont.resumeWithException(IOException(tr("ما لقيت شي بالصورة", "No subject found")))
+                }
+                .addOnFailureListener { cont.resumeWithException(it) }
+        }
 }
 
 private fun bgFriendlyError(t: Throwable): String = when (t) {
-    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException ->
-        tr(
-            "تعذر الوصول للسيرفر. تأكد من العنوان وإن السيرفر شغال وإن الجهازين على نفس الشبكة",
-            "Couldn't reach the server. Check the address, that it's running, and that both devices share a network"
-        )
     is OutOfMemoryError ->
         tr("الذاكرة ما تكفي لهذي الصورة، جرّب صورة أصغر", "Not enough memory for this photo, try a smaller one")
-    else -> tr("فشلت المعالجة: ${t.message}", "Processing failed: ${t.message}")
+    else -> {
+        val m = t.message ?: ""
+        if (m.contains("module", true) || m.contains("download", true) || m.contains("Google Play", true))
+            tr(
+                "النموذج ما نزل بعد. تأكد من الإنترنت وإن خدمات Google Play شغالة، وجرّب مرة ثانية",
+                "The model isn't downloaded yet. Check your internet and Google Play services, then retry"
+            )
+        else tr("فشلت المعالجة: $m", "Processing failed: $m")
+    }
 }
 
 private fun bgToast(ctx: Context, msg: String) {
@@ -301,18 +307,11 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     fun runRemove() {
         val img = st.image ?: return
         if (st.busy) return
-        if (settings.bgServerUrl.isBlank()) {
-            st.urlOpen = true
-            bgToast(ctx, tr("اكتب عنوان السيرفر أولاً", "Enter the server address first"))
-            return
-        }
         scope.launch {
             st.busy = true
             st.error = null
             st.savedMsg = null
-            val r = withContext(Dispatchers.IO) {
-                runCatching { BgClient.run(ctx, img.uri, settings.bgServerUrl) }
-            }
+            val r = runCatching { BgSegmenter.run(ctx, img.uri) }
             st.busy = false
             r.onSuccess {
                 st.resultBytes = it.bytes
@@ -450,77 +449,25 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
 @Composable
 private fun BgTopStrip(ui: UiCtx, settings: SettingsStore, st: BgState) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(ui.accent))
-                Text(tr("خلفية", "Background"), color = ui.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            }
-            val has = settings.bgServerUrl.isNotBlank()
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(ui.fieldBg)
-                    .bgClickable { st.urlOpen = !st.urlOpen }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (has) BgGreen else Color(0xFFFF9F0A)))
-                Text(
-                    text = if (has) settings.bgServerUrl.removePrefix("http://").removePrefix("https://")
-                    else tr("حدد السيرفر", "Set server"),
-                    color = ui.subText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 170.dp)
-                )
-            }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(ui.accent))
+            Text(tr("خلفية", "Background"), color = ui.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
         }
-        AnimatedVisibility(visible = st.urlOpen) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(ui.fieldBg)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        if (settings.bgServerUrl.isEmpty()) {
-                            Text(
-                                "http://192.168.1.5:8000",
-                                color = ui.subText.copy(alpha = 0.6f),
-                                fontSize = 15.sp,
-                                style = TextStyle(textDirection = TextDirection.Ltr)
-                            )
-                        }
-                        BasicTextField(
-                            value = settings.bgServerUrl,
-                            onValueChange = { settings.updateBgServerUrl(it) },
-                            singleLine = true,
-                            textStyle = TextStyle(color = ui.text, fontSize = 15.sp, textDirection = TextDirection.Ltr),
-                            cursorBrush = SolidColor(ui.accent),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { st.urlOpen = false }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                IosFooter(
-                    ui,
-                    tr(
-                        "عنوان الجهاز اللي شغّلت عليه السيرفر مع المنفذ (مثل uvicorn main:app --host 0.0.0.0 --port 8000)",
-                        "Address of the machine running the server, with the port"
-                    )
-                )
-            }
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(ui.fieldBg)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(BgGreen))
+            Text(tr("على الجهاز", "On-device"), color = ui.subText, fontSize = 12.sp, maxLines = 1)
         }
     }
 }

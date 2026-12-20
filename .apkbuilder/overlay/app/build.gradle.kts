@@ -69,6 +69,9 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
 
     // Liquid Glass الحقيقية (نفس نسخة الـ catalog)
+    // إزالة الخلفية على الجهاز (ML Kit Subject Segmentation)
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")
 
