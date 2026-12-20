@@ -22,20 +22,28 @@ import java.net.URL
 import java.util.zip.ZipFile
 
 /*
- * صور الأيقونات الخمس (PNG بحجم 1080) تنزل مرة وحدة من GitHub أول ما يفتح التطبيق وتنحفظ داخله:
- *  - التنزيل ملف zip واحد (~3.4 ميجا) على ملف مؤقت، وإذا انقطع الاتصال يكمل من نفس البايت (Range)
- *  - بعد اكتماله تنفك الصور باسم icon_0.png .. icon_4.png داخل noBackupFilesDir/icons وتنكتب علامة "ok" بالآخر
+ * صور الأيقونات الثمان (WebP) تنزل مرة وحدة من GitHub أول ما يفتح التطبيق وتنحفظ داخله:
+ *  - التنزيل ملف zip واحد (~490 كيلو) على ملف مؤقت، وإذا انقطع الاتصال يكمل من نفس البايت (Range)
+ *  - الملف فيه 1.webp .. 8.webp. بعد اكتماله تنفك الصور باسم icon_0.webp .. icon_7.webp داخل noBackupFilesDir/icons2
+ *    وتنكتب علامة "ok" بالآخر. ترتيب الأيقونات: 8.webp (الاسفنجة) هي رقم 0 (الأساسية)، وبعدها 1..7 بنفس ترقيمها بالـ zip
  *  - المرة الجاية ما يحتاج تنزيل: علامة "ok" موجودة
  *  - لين تجهز الصور، صف الأيقونات في الإعدادات يعرض النسخ الصغيرة المدمجة في التطبيق
  *
  * ملاحظة: أيقونة الشاشة الرئيسية نفسها لازم تكون داخل الـ APK (النظام يقرأها من الموارد)،
- * فالمدمج منها نسخ صغيرة (256px) فقط.
+ * فالمدمج منها نسخ صغيرة فقط.
  */
 object IconArt {
-    const val ZIP_URL = "https://github.com/xezn9/DexToJava/releases/download/no/ThatsPhoto.zip"
+    const val ZIP_URL = "https://github.com/xezn9/PhotoWebp/raw/main/Icon.zip"
 
-    /** أسماء الملفات داخل الـ zip بترتيب الأيقونات (0 الاسفنجية الأساسية، 1 الوردية، 2 البكسل، 3 الحمراء، 4 السوداء) */
-    private val ENTRY_KEYS = listOf("70A863E", "E13D213", "39C271C", "82B01E7", "B48AAA8")
+    /** عدد الأيقونات داخل الـ zip */
+    const val COUNT = 8
+
+    /** رقم الأيقونة في التطبيق من رقم ملفها بالـ zip: 8 (الاسفنجة) → 0 الأساسية، والباقي نفس رقمه */
+    private fun indexForEntry(n: Int): Int = when (n) {
+        8 -> 0
+        in 1..7 -> n
+        else -> -1
+    }
 
     var ready by mutableStateOf(false)
         private set
@@ -45,9 +53,9 @@ object IconArt {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val lock = Any()
 
-    private fun dir(ctx: Context) = File(ctx.noBackupFilesDir, "icons")
+    private fun dir(ctx: Context) = File(ctx.noBackupFilesDir, "icons2")
 
-    fun file(ctx: Context, i: Int) = File(dir(ctx), "icon_$i.png")
+    fun file(ctx: Context, i: Int) = File(dir(ctx), "icon_$i.webp")
 
     /** يقرأ الصورة المنزّلة بحجم مصغّر يكفي معاينة الصف (يُنادى من خيط خلفي) */
     fun load(ctx: Context, i: Int): Bitmap? {
@@ -61,6 +69,8 @@ object IconArt {
     fun start(ctx: Context) {
         if (ready) return
         val app = ctx.applicationContext
+        // مجموعة الأيقونات الخمس القديمة (PNG) ما عاد نحتاجها
+        File(app.noBackupFilesDir, "icons").takeIf { it.exists() }?.deleteRecursively()
         synchronized(lock) {
             if (ready) return
             if (File(dir(app), "ok").exists()) {
@@ -159,7 +169,7 @@ object IconArt {
         }
     }
 
-    /** يفك الصور في مجلد مؤقت باسم icon_N.png، وبعدها يبدّله بالمجلد النهائي ويكتب علامة ok */
+    /** يفك الصور في مجلد مؤقت باسم icon_N.webp، وبعدها يبدّله بالمجلد النهائي ويكتب علامة ok */
     private fun extract(ctx: Context, zip: File) {
         val out = dir(ctx)
         val tmp = File(ctx.noBackupFilesDir, "icons_tmp")
@@ -172,16 +182,16 @@ object IconArt {
                 val e = en.nextElement()
                 if (e.isDirectory) continue
                 val name = e.name.substringAfterLast('/')
-                if (!name.endsWith(".png", ignoreCase = true)) continue
-                val idx = ENTRY_KEYS.indexOfFirst { name.contains(it, ignoreCase = true) }
+                if (name.startsWith(".") || !name.endsWith(".webp", ignoreCase = true)) continue
+                val idx = indexForEntry(name.substringBeforeLast('.').toIntOrNull() ?: continue)
                 if (idx < 0) continue
                 zf.getInputStream(e).use { inp ->
-                    FileOutputStream(File(tmp, "icon_$idx.png")).use { o -> inp.copyTo(o, 64 * 1024) }
+                    FileOutputStream(File(tmp, "icon_$idx.webp")).use { o -> inp.copyTo(o, 64 * 1024) }
                 }
                 n++
             }
         }
-        if (n < ENTRY_KEYS.size) throw IOException("icons=$n")
+        if (n < COUNT) throw IOException("icons=$n")
         out.deleteRecursively()
         if (!tmp.renameTo(out)) throw IOException("rename")
         File(out, "ok").writeText(n.toString())

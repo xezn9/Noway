@@ -23,10 +23,13 @@ val AccentColors: List<Color> = listOf(
     Color(0xFFE5E7EB), Color(0xFFFACC15)
 )
 
-/** عدد الأيقونات: 0 الاسفنجية (الأساسية)، 1 الوردية الزجاجية، 2 البكسل، 3 الحمراء، 4 السوداء. بس الطول يُستخدم. */
+/**
+ * ألوان الأيقونات الثمان (لون القطرة اللزجة عند نزول الأيقونة). الترتيب:
+ * 0 الاسفنجة (الأساسية)، 1 الهامستر، 2 الأحمر (أمونغ)، 3 رائد الفضاء، 4 الكمبيوتر القديم، 5 الماك، 6 البطة، 7 الطيارة.
+ */
 val IconBackgrounds: List<Color> = listOf(
-    Color(0xFF0A14B8), Color(0xFFF08A9C), Color(0xFF2E8BFF),
-    Color(0xFFB80000), Color(0xFF111111)
+    Color(0xFF2F8CE8), Color(0xFFD9A774), Color(0xFFC62F3C), Color(0xFF9DB7D0),
+    Color(0xFFD8D2C4), Color(0xFFC9CDD2), Color(0xFF3B9BFF), Color(0xFFB00012)
 )
 
 data class ExportPrefs(
@@ -102,9 +105,14 @@ class SettingsStore(context: Context) {
         Lang.current = language
         // سرعة الانيميشن المحفوظة تنطبق قبل أول رسم للواجهة
         AnimSpeedState.factor = animSpeed.factor
-        // التحديث من النسخة القديمة (6 أيقونات): لو المحفوظ كان خارج الخمس الجديدات، فعّل أقرب أيقونة صالحة
-        // عشان ما يختفي التطبيق من الشاشة الرئيسية.
-        if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) updateIcon(iconIndex)
+        // مجموعة الأيقونات تغيّرت كلها (5 → 8): مرة وحدة بعد التحديث نرجّع الأيقونة الأساسية (الاسفنجة)،
+        // لأن الرقم المحفوظ من المجموعة القديمة صار يشير لصورة ثانية.
+        if (prefs.getInt("icon_set_version", 1) < 2) {
+            prefs.edit().putInt("icon_set_version", 2).apply()
+            updateIcon(0)
+        } else if (prefs.getInt("icon_index", 0) > IconBackgrounds.size - 1) {
+            updateIcon(iconIndex)
+        }
         // لو اللون المستخدم جاهز (مو مخصص)، نسب اللون المخصص تتطابق معه
         if (!customAccent) syncCustomFromPreset(accentIndex)
     }

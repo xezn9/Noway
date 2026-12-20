@@ -137,7 +137,8 @@ import kotlin.math.roundToInt
 
 private val IconArtRes = listOf(
     R.drawable.ic_icon_art_0, R.drawable.ic_icon_art_1, R.drawable.ic_icon_art_2,
-    R.drawable.ic_icon_art_3, R.drawable.ic_icon_art_4
+    R.drawable.ic_icon_art_3, R.drawable.ic_icon_art_4, R.drawable.ic_icon_art_5,
+    R.drawable.ic_icon_art_6, R.drawable.ic_icon_art_7
 )
 
 private fun toast(ctx: Context, msg: String) {
@@ -1413,34 +1414,41 @@ internal fun AppIconThumb(ctx: Context, i: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** محتوى قائمة "أيقونة التطبيق": الأيقونات الخمس بصف واحد. الاختيار يغيّر الأيقونة ويسكّر القائمة. */
+/** محتوى قائمة "أيقونة التطبيق": الأيقونات الثمان بصفين (4 بكل صف). الاختيار يغيّر الأيقونة ويسكّر القائمة. */
 @Composable
 private fun AppIconGridMenuContent(ui: UiCtx, ctx: Context, selectedIndex: Int, onSelect: (Int) -> Unit, onPicked: () -> Unit) {
-    Row(
+    Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        IconBackgrounds.indices.forEach { i ->
-            val selected = selectedIndex == i
-            Box(
-                Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .border(
-                        if (selected) 3.dp else 1.dp,
-                        if (selected) ui.text else Color.White.copy(alpha = 0.3f),
-                        RoundedCornerShape(15.dp)
-                    )
-                    .clickable {
-                        // الاختيار مؤقت: الأيقونة ما تتغير فعلياً إلا لما تضغط "تم"
-                        onSelect(i)
-                        onPicked()
-                    }
+        IconBackgrounds.indices.chunked(4).forEach { rowIdx ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                AppIconThumb(ctx, i, Modifier.fillMaxSize())
+                rowIdx.forEach { i ->
+                    val selected = selectedIndex == i
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) ui.text else Color.White.copy(alpha = 0.3f),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clickable {
+                                // الاختيار مؤقت: الأيقونة ما تتغير فعلياً إلا لما تضغط "تم"
+                                onSelect(i)
+                                onPicked()
+                            }
+                    ) {
+                        AppIconThumb(ctx, i, Modifier.fillMaxSize())
+                    }
+                }
             }
         }
     }
@@ -1942,12 +1950,12 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
             }
         }
 
-        // أيقونة التطبيق: زر عادي يفتح قائمة بانيميشن LiquidMenuMorph فيها الأيقونات الخمس
+        // أيقونة التطبيق: زر عادي يفتح قائمة بانيميشن LiquidMenuMorph فيها الأيقونات الثمان
         Section(c, ui) {
             IosPanelMenuRow(
                 ui = ui,
                 title = tr("أيقونة التطبيق", "App icon"),
-                contentSize = DpSize(320.dp, 92.dp),
+                contentSize = DpSize(320.dp, 168.dp),
                 icon = R.drawable.ic_row_app,
                 iconBg = IosColors.Pink,
                 anchor = {
