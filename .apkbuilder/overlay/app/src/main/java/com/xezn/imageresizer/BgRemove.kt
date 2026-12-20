@@ -103,18 +103,13 @@ import java.io.IOException
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import java.nio.FloatBuffer
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 
 /* ------------------------------------------------------------------ */
-/*  تبويب "خلفية": إزالة الخلفية عبر السيرفر (FastAPI + rembg/BiRefNet) */
+/*  تبويب "خلفية": إزالة الخلفية على الجهاز بعدة محركات + تحقق متعدد    */
+/*  (ML Kit + Selfie + كشف الوجه + ISNet اختياري) انظر BgEngines/BgMatting */
 /*  تصميمه مقصود يكون مختلف عن باقي الواجهات: منصّة كبيرة بشكل ورقة     */
 /*  (زوايا غير متماثلة) وشبكة الشفافية، ومنزلق قبل/بعد، وماسح ضوئي.     */
 /* ------------------------------------------------------------------ */
@@ -144,183 +139,71 @@ private class BgState {
     var error by mutableStateOf<String?>(null)
     var savedMsg by mutableStateOf<String?>(null)
     var urlOpen by mutableStateOf(false)
+
+    // نظام التحقق المتعدد
+    var ultra by mutableStateOf(true)             // وضع "فائق الدقة"
+    var stage by mutableStateOf("")               // المرحلة الحالية أثناء المعالجة
+    var confidence by mutableIntStateOf(0)        // نسبة الثقة بالنتيجة
+    var engines by mutableStateOf("")             // المحركات اللي شاركت
+    var modelReady by mutableStateOf(false)       // نموذج ISNet منزّل؟
+    var dlProgress by mutableFloatStateOf(-1f)    // -1 = ما في تنزيل
+    var dlError by mutableStateOf<String?>(null)
+    var dlJob: kotlinx.coroutines.Job? = null
 }
+
+/** التنزيل على سكوب مستقل عشان ما ينقطع لو المستخدم تنقّل بين التبويبات */
+private val bgDlScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private val bgSession = BgState()
 
-private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long)
+private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long, val confidence: Int, val engines: String)
 
 /**
- * إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة).
- * مكتوبة بشكل عادي (blocking) وتشتغل على خيط الخلفية، حتى ما يخرّبها تصغير الكود R8 مثل coroutines المعقدة.
- * ناخذ قناع الثقة (mask) من ML Kit ونصقله بنفسنا (حواف نظيفة بدون هالة بيضاء) بدل الصورة الجاهزة.
+ * إزالة الخلفية على الجهاز بعدة محركات وتحقق متعدد (انظر BgEngines و BgMatting):
+ *  1) المحركات: ML Kit Subject + Selfie (+ ISNet لو منزّل) + كشف الوجه.
+ *  2) دمج بالتصويت وقياس التطابق، وحاجز يمنع النباتات والأغراض البعيدة.
+ *  3) Guided Filter يلصق الحافة بالصورة (يرجّع الشعر الرفيع).
+ *  4) فحص الوجه: لو الشعر فوق الوجه ناقص نسترجعه بلونه الفعلي (ونرفض لو الخلفية تشبهه).
+ *  5) تنظيف الجزر/الثقوب، وتقييم ذاتي بنسبة ثقة، واختيار أفضل استراتيجية تلقائياً.
+ * مكتوبة بشكل عادي (blocking) وتشتغل على خيط الخلفية.
  */
 private object BgSegmenter {
-    fun run(ctx: Context, uri: Uri): BgResult {
+    fun run(ctx: Context, uri: Uri, ultra: Boolean, onStage: (String) -> Unit): BgResult {
         val start = System.currentTimeMillis()
-        val src = ImageUtils.decodeFull(ctx, uri, 4_000_000L)
-        val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
-        val segmenter = SubjectSegmentation.getClient(options)
-        var lastMsg = ""
-        try {
-            for (attempt in 0..15) {
-                try {
-                    val result = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)))
-                    val mask = result.foregroundConfidenceMask
-                        ?: throw IOException(tr("ما لقيت شي بالصورة", "No subject found"))
-                    val fg = refineCutout(src, mask)
-                    val bos = ByteArrayOutputStream()
-                    fg.compress(Bitmap.CompressFormat.PNG, 100, bos)
-                    return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start)
-                } catch (e: Exception) {
-                    val cause: Throwable = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
-                    lastMsg = cause.message ?: ""
-                    val m = lastMsg.lowercase()
-                    // أول مرة: النموذج ينحمّل من خدمات Google، ننتظر ونعيد المحاولة
-                    if (m.contains("module") || m.contains("download")) {
-                        Thread.sleep(3000)
-                    } else {
-                        throw cause
-                    }
-                }
-            }
-        } finally {
-            segmenter.close()
-        }
-        throw IOException(lastMsg.ifBlank { "timeout" })
-    }
+        onStage(tr("تحميل الصورة", "Loading photo"))
+        val decoded = ImageUtils.decodeFull(ctx, uri, if (ultra) 3_000_000L else 2_000_000L)
+        val src: Bitmap = if (decoded.config == Bitmap.Config.ARGB_8888) decoded
+        else decoded.copy(Bitmap.Config.ARGB_8888, false)
+            ?: throw IOException(tr("ما قدرت أجهز الصورة", "Couldn't prepare the photo"))
 
-    /**
-     * صقل القص:
-     * 1) نشدّ القناع (smoothstep) فتختفي الأطراف الباهتة اللي فيها لون الخلفية.
-     * 2) ننحف الحافة بكسل (أو 2 للصور الكبيرة) ونعمل لها نعومة خفيفة.
-     * 3) نبدّل لون بكسلات الحافة بلون الشخص من الداخل (تنظيف التلوّث اللوني) فما تبقى حواف بيضاء.
-     */
-    private fun refineCutout(src: Bitmap, mask: FloatBuffer): Bitmap {
+        val g = BgEngines.gather(ctx, src, ultra, onStage)
+        if (g.cands.isEmpty()) {
+            throw g.firstError ?: IOException(tr("ما لقيت شي بالصورة", "No subject found"))
+        }
+
         val w = src.width
         val h = src.height
-        val n = w * h
-        mask.rewind()
-        if (mask.remaining() < n) throw IOException(tr("قناع غير صالح", "Invalid mask"))
-
-        // 1) شدّ القناع
-        val lo = 0.35f
-        val hi = 0.85f
-        var a = ByteArray(n)
-        for (i in 0 until n) {
-            val m = mask.get()
-            val t = ((m - lo) / (hi - lo)).coerceIn(0f, 1f)
-            val sm = t * t * (3f - 2f * t)
-            a[i] = (sm * 255f + 0.5f).toInt().toByte()
-        }
-
-        // 2) تنحيف + نعومة
-        val r = if (max(w, h) > 2000) 2 else 1
-        var tmp = ByteArray(n)
-        minPass(a, tmp, w, h, r, true)
-        minPass(tmp, a, w, h, r, false)
-        boxPass(a, tmp, w, h, 1, true)
-        boxPass(tmp, a, w, h, 1, false)
-
-        // 3) تنظيف لون الحواف
-        val px = IntArray(n)
+        val px = IntArray(w * h)
         src.getPixels(px, 0, w, 0, 0, w, h)
-        val state = ByteArray(n)   // 1 = لون موثوق، 0 = غير معروف، 2 = انملى بهذي الجولة
-        for (i in 0 until n) {
-            if ((a[i].toInt() and 0xFF) >= 245) state[i] = 1
-        }
-        for (pass in 0 until 5) {
-            for (y in 0 until h) {
-                val row = y * w
-                for (x in 0 until w) {
-                    val i = row + x
-                    if (state[i].toInt() != 0 || a[i].toInt() == 0) continue
-                    var rs = 0
-                    var gs = 0
-                    var bs = 0
-                    var cnt = 0
-                    val y0 = if (y > 0) y - 1 else y
-                    val y1 = if (y < h - 1) y + 1 else y
-                    val x0 = if (x > 0) x - 1 else x
-                    val x1 = if (x < w - 1) x + 1 else x
-                    for (yy in y0..y1) {
-                        for (xx in x0..x1) {
-                            val j = yy * w + xx
-                            if (state[j].toInt() == 1) {
-                                val c = px[j]
-                                rs += (c shr 16) and 0xFF
-                                gs += (c shr 8) and 0xFF
-                                bs += c and 0xFF
-                                cnt++
-                            }
-                        }
-                    }
-                    if (cnt > 0) {
-                        px[i] = (0xFF shl 24) or ((rs / cnt) shl 16) or ((gs / cnt) shl 8) or (bs / cnt)
-                        state[i] = 2
-                    }
-                }
-            }
-            for (i in 0 until n) if (state[i].toInt() == 2) state[i] = 1
+        val frame = BgMatting.Frame(px, w, h)
+        val built = BgMatting.solve(frame, g.cands, g.faces, onStage)
+
+        var fg = 0
+        for (v in built.alpha) if (v > 0.5f) fg++
+        if (fg < (w.toLong() * h * 0.003).toInt()) {
+            throw IOException(tr("ما لقيت شي واضح بالصورة", "No clear subject found"))
         }
 
-        // التركيب النهائي: لون نظيف + ألفا مصقولة
-        for (i in 0 until n) {
-            val al = a[i].toInt() and 0xFF
-            px[i] = if (al == 0) 0 else (al shl 24) or (px[i] and 0xFFFFFF)
-        }
+        onStage(tr("تنظيف الحواف والألوان", "Cleaning edges & colours"))
+        val outPx = BgMatting.composeCutout(frame, built.alpha)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(px, 0, w, 0, 0, w, h)
-        return out
-    }
-
-    private fun minPass(src: ByteArray, dst: ByteArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                var m = 255
-                if (horizontal) {
-                    val x0 = max(0, x - r)
-                    val x1 = min(w - 1, x + r)
-                    for (k in x0..x1) {
-                        val v = src[y * w + k].toInt() and 0xFF
-                        if (v < m) m = v
-                    }
-                } else {
-                    val y0 = max(0, y - r)
-                    val y1 = min(h - 1, y + r)
-                    for (k in y0..y1) {
-                        val v = src[k * w + x].toInt() and 0xFF
-                        if (v < m) m = v
-                    }
-                }
-                dst[y * w + x] = m.toByte()
-            }
-        }
-    }
-
-    private fun boxPass(src: ByteArray, dst: ByteArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                var sum = 0
-                var cnt = 0
-                if (horizontal) {
-                    val x0 = max(0, x - r)
-                    val x1 = min(w - 1, x + r)
-                    for (k in x0..x1) {
-                        sum += src[y * w + k].toInt() and 0xFF
-                        cnt++
-                    }
-                } else {
-                    val y0 = max(0, y - r)
-                    val y1 = min(h - 1, y + r)
-                    for (k in y0..y1) {
-                        sum += src[k * w + x].toInt() and 0xFF
-                        cnt++
-                    }
-                }
-                dst[y * w + x] = (sum / cnt).toByte()
-            }
-        }
+        out.setPixels(outPx, 0, w, 0, 0, w, h)
+        val bos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.PNG, 100, bos)
+        return BgResult(
+            bos.toByteArray(), out, System.currentTimeMillis() - start,
+            built.confidence, g.labels.joinToString(" + ")
+        )
     }
 }
 
@@ -385,6 +268,47 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val c = remember { Cascade(revealBase) }
     val scroll = rememberScrollState()
 
+    // أول فتح: نقرأ الوضع المحفوظ وهل نموذج ISNet منزّل
+    LaunchedEffect(Unit) {
+        val prefs = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE)
+        st.ultra = prefs.getBoolean("ultra", true)
+        st.modelReady = BgEngines.modelReady(ctx)
+    }
+
+    fun setUltra(v: Boolean) {
+        st.ultra = v
+        ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE).edit().putBoolean("ultra", v).apply()
+    }
+
+    fun startDownload() {
+        if (st.dlProgress >= 0f) return
+        val app = ctx.applicationContext
+        st.dlError = null
+        st.dlProgress = 0f
+        st.dlJob = bgDlScope.launch {
+            val r = runCatching { BgEngines.downloadModel(app, { !isActive }, { st.dlProgress = it }) }
+            st.dlProgress = -1f
+            st.modelReady = BgEngines.modelReady(app)
+            r.onFailure {
+                if (it.message != "cancelled") {
+                    st.dlError = tr(
+                        "فشل تنزيل النموذج، تأكد من الإنترنت وجرّب مرة ثانية",
+                        "Model download failed. Check your connection and retry"
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        st.dlJob?.cancel()
+    }
+
+    fun deleteModel() {
+        BgEngines.deleteModel(ctx)
+        st.modelReady = BgEngines.modelReady(ctx)
+    }
+
     // عدّاد الثواني أثناء المعالجة
     var busySec by remember { mutableIntStateOf(0) }
     LaunchedEffect(st.busy) {
@@ -444,11 +368,18 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             st.busy = true
             st.error = null
             st.savedMsg = null
-            val r = withContext(Dispatchers.IO) { runCatching { BgSegmenter.run(ctx, img.uri) } }
+            st.stage = ""
+            val ultra = st.ultra
+            val r = withContext(Dispatchers.IO) {
+                runCatching { BgSegmenter.run(ctx, img.uri, ultra) { stage -> st.stage = stage } }
+            }
             st.busy = false
+            st.stage = ""
             r.onSuccess {
                 st.resultBytes = it.bytes
                 st.tookMs = it.ms
+                st.confidence = it.confidence
+                st.engines = it.engines
                 st.result = it.bitmap
             }.onFailure {
                 st.error = bgFriendlyError(it)
@@ -527,8 +458,29 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
             }
+            if (result != null && st.confidence > 0) {
+                val good = st.confidence >= 75
+                Text(
+                    tr(
+                        "التحقق: \u2066${st.confidence}%\u2069 • \u2066${st.engines}\u2069",
+                        "Verified: ${st.confidence}% • ${st.engines}"
+                    ),
+                    color = if (good) BgGreen else Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
             st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
             st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
+        }
+
+        // دقة المعالجة + نموذج ISNet
+        Box(Modifier.fillMaxWidth().bgRise(c)) {
+            BgQualityPanel(
+                ui = ui, st = st,
+                onMode = { setUltra(it) },
+                onDownload = { startDownload() },
+                onCancel = { cancelDownload() },
+                onDelete = { deleteModel() }
+            )
         }
 
         // الأزرار
@@ -575,6 +527,143 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
         }
+    }
+}
+
+/* ------------------------- دقة المعالجة والنموذج ------------------------- */
+
+@Composable
+private fun BgSegment(ui: UiCtx, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ui.fieldBg)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        labels.forEachIndexed { i, label ->
+            val sel = i == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (sel) ui.accent else Color.Transparent)
+                    .bgClickable { onSelect(i) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (sel) Color.White else ui.subText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BgQualityPanel(
+    ui: UiCtx,
+    st: BgState,
+    onMode: (Boolean) -> Unit,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val downloading = st.dlProgress >= 0f
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, ui.subText.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            tr("دقة المعالجة", "Processing quality"),
+            color = ui.text, fontSize = 14.sp, fontWeight = FontWeight.Bold
+        )
+        BgSegment(
+            ui,
+            listOf(tr("عادي (أسرع)", "Normal (faster)"), tr("فائق الدقة", "Ultra precision")),
+            if (st.ultra) 1 else 0
+        ) { onMode(it == 1) }
+
+        if (!st.ultra) {
+            Text(
+                tr(
+                    "ML Kit + فحص الوجه والشعر + صقل الحواف",
+                    "ML Kit + face/hair check + edge refinement"
+                ),
+                color = ui.subText, fontSize = 12.sp
+            )
+        } else if (downloading) {
+            val pct = (st.dlProgress * 100f).toInt()
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(ui.subText.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(st.dlProgress.coerceIn(0f, 1f))
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(ui.accent)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    tr("جارٍ تنزيل نموذج ISNet \u2066$pct%\u2069", "Downloading ISNet model $pct%"),
+                    color = ui.subText, fontSize = 12.sp
+                )
+                Text(
+                    tr("إلغاء", "Cancel"),
+                    color = BgRed, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.bgClickable { onCancel() }.padding(4.dp)
+                )
+            }
+        } else if (st.modelReady) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    tr("ISNet جاهز • أعلى دقة للشعر والحواف", "ISNet ready • top hair & edge detail"),
+                    color = BgGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    tr("حذف النموذج", "Remove model"),
+                    color = ui.subText, fontSize = 12.sp,
+                    modifier = Modifier.bgClickable { onDelete() }.padding(4.dp)
+                )
+            }
+        } else {
+            Text(
+                tr(
+                    "لأقصى دقة للشعر حمّل نموذج ISNet مرة وحدة (حوالي 170 ميغا). بدونه نستخدم ML Kit + Selfie + فحص الوجه.",
+                    "For top hair detail, download the ISNet model once (~170 MB). Without it we use ML Kit + Selfie + face check."
+                ),
+                color = ui.subText, fontSize = 12.sp
+            )
+            GlassButton(
+                text = tr("تحميل نموذج ISNet", "Download ISNet model"),
+                ui = ui,
+                modifier = Modifier.fillMaxWidth(),
+                tint = BgGreen
+            ) { onDownload() }
+        }
+        st.dlError?.let { Text(it, color = BgRed, fontSize = 12.sp) }
     }
 }
 
@@ -748,7 +837,11 @@ private fun BgStage(ui: UiCtx, st: BgState, busySec: Int, onPick: () -> Unit) {
                     if (st.busy) {
                         BgScanOverlay(ui.accent)
                         BgChip(
-                            tr("جارٍ إزالة الخلفية... $busySec ث", "Removing background... ${busySec}s"),
+                            if (st.stage.isNotBlank()) {
+                                tr("${st.stage} • \u2066$busySec\u2069 ث", "${st.stage} • ${busySec}s")
+                            } else {
+                                tr("جارٍ إزالة الخلفية... $busySec ث", "Removing background... ${busySec}s")
+                            },
                             Color.Black.copy(alpha = 0.6f),
                             Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)
                         )
