@@ -194,7 +194,7 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier, hideLabels: Boolean 
             // الشريط السفلي الحقيقي (نفس مكوّن Glasmio المستخدم بالتطبيق) ويصغر بنفس الحركة
             val tabs = remember(Lang.current) {
                 listOf(
-                    GlasmioTabItem(0, tr("الأبعاد", "Dimensions"), SfSymbol.Resize),
+                    GlasmioTabItem(0, tr("خلفية", "Background"), SfSymbol.LassoSparkles),
                     GlasmioTabItem(1, tr("الحجم", "Size"), SfSymbol.Document),
                     GlasmioTabItem(2, tr("تعديل", "Edit"), SfSymbol.DocRichtext),
                     GlasmioTabItem(3, tr("الإعدادات", "Settings"), SfSymbol.SliderHorizontal3)

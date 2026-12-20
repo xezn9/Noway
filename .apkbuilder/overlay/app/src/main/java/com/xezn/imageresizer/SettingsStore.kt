@@ -60,6 +60,9 @@ class SettingsStore(context: Context) {
         private set
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
+    /** عنوان سيرفر إزالة الخلفية (FastAPI + rembg)، مثل http://192.168.1.5:8000 */
+    var bgServerUrl by mutableStateOf(prefs.getString("bg_server_url", "") ?: "")
+        private set
     /**
      * نمط الخلفية: 0 = سادة، 1 = منقطة (الافتراضي)، 2 = شبكية (مربعات صغيرة)، 3 = مائلة (خطوط مائلة رفيعة).
      * للمستخدمين القدام: لو ما فيه "bg_style" نحوّل قيمة "bg_dots" القديمة (true = منقطة، false = سادة).
@@ -162,6 +165,11 @@ class SettingsStore(context: Context) {
         animSpeed = value
         AnimSpeedState.factor = value.factor
         prefs.edit().putInt("anim_speed", value.ordinal).apply()
+    }
+
+    fun updateBgServerUrl(value: String) {
+        bgServerUrl = value.trim()
+        prefs.edit().putString("bg_server_url", bgServerUrl).apply()
     }
 
     fun updateEditView(value: Int) {

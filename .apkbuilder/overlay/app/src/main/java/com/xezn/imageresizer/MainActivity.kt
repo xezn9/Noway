@@ -152,7 +152,7 @@ fun App(settings: SettingsStore) {
             // أيقونات الشريط من مكتبة الأيقونات (SF Symbols)
             val tabs = remember(Lang.current) {
                 listOf(
-                    GlasmioTabItem(0, tr("الأبعاد", "Dimensions"), SfSymbol.Resize),
+                    GlasmioTabItem(0, tr("خلفية", "Background"), SfSymbol.LassoSparkles),
                     GlasmioTabItem(1, tr("الحجم", "Size"), SfSymbol.Document),
                     GlasmioTabItem(2, tr("تعديل", "Edit"), SfSymbol.DocRichtext),
                     GlasmioTabItem(3, tr("الإعدادات", "Settings"), SfSymbol.SliderHorizontal3)
@@ -260,7 +260,7 @@ fun App(settings: SettingsStore) {
                         style = settings.tabAnim
                     ) { index, revealBase ->
                         when (index) {
-                            0 -> ResizeScreen(uiForContent, settings, revealBase)
+                            0 -> BackgroundScreen(uiForContent, settings, revealBase)
                             1 -> SizeScreen(uiForContent, settings, revealBase)
                             2 -> EditScreen(uiForContent, settings, revealBase)
                             else -> SettingsScreen(uiForContent, settings, revealBase)
