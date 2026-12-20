@@ -93,6 +93,9 @@ class SettingsStore(context: Context) {
         private set
     var iconIndex by mutableIntStateOf(prefs.getInt("icon_index", 0).coerceIn(0, IconBackgrounds.size - 1))
         private set
+    /** آخر واجهة انفتحت بتبويب "تعديل": 0 = الأبعاد، 1 = الحجم، 2 = الصيغة (الافتراضي) */
+    var editView by mutableIntStateOf(prefs.getInt("edit_view", 2).coerceIn(0, 2))
+        private set
     /**
      * خيار اللغة: النظام (افتراضي، ياخذ لغة الهاتف) أو العربية أو الإنجليزية.
      * لو المستخدم كان مختار لغة قبل (المفتاح القديم "language") يبقى اختياره كما هو.
@@ -159,6 +162,11 @@ class SettingsStore(context: Context) {
         animSpeed = value
         AnimSpeedState.factor = value.factor
         prefs.edit().putInt("anim_speed", value.ordinal).apply()
+    }
+
+    fun updateEditView(value: Int) {
+        editView = value.coerceIn(0, 2)
+        prefs.edit().putInt("edit_view", editView).apply()
     }
 
     fun updateTabAnim(value: Int) {

@@ -10,6 +10,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.CoroutineScope
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -661,7 +666,7 @@ private fun RollLabel(text: String) {
     }
 
     val dy = with(density) { 14.dp.toPx() }
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 18.dp)) {
+    Box(contentAlignment = Alignment.Center) {
         if (rolling) {
             Text(
                 text = old,
@@ -693,16 +698,66 @@ private fun RollLabel(text: String) {
     }
 }
 
-/** زر التبديل بين الواجهات: زجاجي رمادي (ثانوي) واسمه اسم الواجهة التالية. */
+/** أيقونة التبديل: سهمان متعاكسان */
+@Composable
+private fun SwapGlyph(rotation: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp).graphicsLayer { rotationZ = rotation }) {
+        val w = size.width
+        val h = size.height
+        val sw = 2.2.dp.toPx()
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val white = Color.White
+        // السهم العلوي (يمين)
+        val y1 = h * 0.30f
+        drawLine(white, Offset(w * 0.10f, y1), Offset(w * 0.88f, y1), sw, StrokeCap.Round)
+        val head1 = Path().apply {
+            moveTo(w * 0.68f, y1 - h * 0.17f)
+            lineTo(w * 0.88f, y1)
+            lineTo(w * 0.68f, y1 + h * 0.17f)
+        }
+        drawPath(head1, white, style = stroke)
+        // السهم السفلي (يسار)
+        val y2 = h * 0.70f
+        drawLine(white, Offset(w * 0.12f, y2), Offset(w * 0.90f, y2), sw, StrokeCap.Round)
+        val head2 = Path().apply {
+            moveTo(w * 0.32f, y2 - h * 0.17f)
+            lineTo(w * 0.12f, y2)
+            lineTo(w * 0.32f, y2 + h * 0.17f)
+        }
+        drawPath(head2, white, style = stroke)
+    }
+}
+
+/** زر التبديل بين الواجهات: زجاجي رمادي (ثانوي)، "تبديل إلى" + اسم الواجهة التالية، وأيقونة تلف مع كل تبديل. */
 @Composable
 private fun EditSwitchButton(ui: UiCtx, nextName: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var count by remember { mutableStateOf(0) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(nextName) { if (first) first = false else count++ }
+    val rot by animateFloatAsState(
+        targetValue = count * 180f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 200f),
+        label = "swapRot"
+    )
     GlassButtonContent(
         ui = ui,
         modifier = modifier,
         tint = if (ui.dark) Color(0xFF48484A) else Color(0xFF636366),
         onClick = onClick
     ) {
-        RollLabel(nextName)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 18.dp)
+        ) {
+            SwapGlyph(rot)
+            Text(
+                text = tr("تبديل إلى", "Switch to"),
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 14.sp
+            )
+            RollLabel(nextName)
+        }
     }
 }
 
@@ -739,8 +794,9 @@ fun EditScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    var shown by remember { mutableStateOf(2) }        // الواجهة المعروضة: 0 الأبعاد، 1 الحجم، 2 الصيغة
-    var labelFor by remember { mutableStateOf(2) }     // اسم الزر = اسم الواجهة اللي بعد هذي
+    // آخر واجهة انفتحت تنحفظ (حتى بعد الخروج من التبويب أو إغلاق التطبيق)
+    var shown by remember { mutableStateOf(settings.editView) }        // 0 الأبعاد، 1 الحجم، 2 الصيغة
+    var labelFor by remember { mutableStateOf(settings.editView) }     // اسم الزر = اسم الواجهة اللي بعد هذي
     var switching by remember { mutableStateOf(false) }
     var instant by remember { mutableStateOf(false) }  // بعد أول تبديل: عناصر الواجهة تطلع كلها مع بعض من الزر
     val collapse = remember { Animatable(0f) }         // 0 = الواجهة ظاهرة .. 1 = منسحبة كلها داخل الزر
@@ -762,6 +818,7 @@ fun EditScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             // 2) نبدّل الواجهة وهي مخفية، ونرجع للأعلى
             instant = true
             shown = target
+            settings.updateEditView(target)
             scroll.scrollTo(0)
             // 3) الواجهة الجديدة تطلع من نفس النقطة
             collapse.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 170f))
