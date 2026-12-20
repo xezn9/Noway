@@ -273,96 +273,25 @@ fun CustomAccentMenuContent(ui: UiCtx, settings: SettingsStore) {
 }
 
 /**
- * معاينة لون الأزرار: زر أساسي + زر فاتح + مفتاح تشغيل + سلايدر بلون التطبيق الحالي.
- * تتغير مباشرة (بانتقال ناعم) أثناء سحب الألوان. تُوضع داخل IosGroup تحت صف "لون مخصص".
+ * معاينة لون التطبيق داخل إطار آيفون: نفس واجهة الإعدادات (عنوان، مفتاح، سلايدرات، أزرار، شريط سفلي)
+ * وكلها تتلوّن مباشرة (بانتقال ناعم) أثناء اختيار اللون أو سحب السلايدرات.
+ * تُوضع داخل IosGroup تحت صف "لون مخصص".
  */
 @Composable
 fun AccentPreviewRow(ui: UiCtx, accent: Color) {
     val color by animateColorAsState(accent, tween(120), label = "accentPreview")
-    val onColor = if (color.luminance() > 0.6f) Color(0xFF101828) else Color.White
 
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(tr("معاينة", "Preview"), color = ui.subText, fontSize = 13.sp)
-
-        // الزر الأساسي + الزر الفاتح
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(color),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    tr("حفظ", "Save"), color = onColor, fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-                )
-            }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = 0.18f))
-                    .border(1.dp, color.copy(alpha = 0.55f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    tr("إلغاء", "Cancel"), color = color, fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-                )
-            }
-        }
-
-        // مفتاح التشغيل + سلايدر
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Box(
-                Modifier
-                    .width(52.dp)
-                    .height(32.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .padding(3.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Box(
-                    Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                )
-            }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(32.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape)
-                        .background(ui.fieldBg)
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.62f)
-                        .height(8.dp)
-                        .clip(CircleShape)
-                        .background(color)
-                )
-            }
-        }
+        Text(
+            tr("معاينة", "Preview"), color = ui.subText, fontSize = 13.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+        IPhoneAccentPreview(ui, color, Modifier.width(236.dp))
     }
 }
