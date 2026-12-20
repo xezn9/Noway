@@ -114,6 +114,13 @@ data class GlasmioTabItem<T>(
     val contentDescription: String = label,
 )
 
+/**
+ * Optional host-driven visibility of the tab labels (1 = shown, 0 = hidden and collapsed).
+ * When provided, every tab label in [GlasmioNavigationBar] fades out and collapses with this value
+ * (multiplied with the bar's own compact morph). Default null = labels behave as before.
+ */
+val LocalGlasmioNavigationLabelVisibility = staticCompositionLocalOf<State<Float>?> { null }
+
 @androidx.compose.runtime.Immutable
 private data class StableGlassTabItems<T>(
     val values: List<GlasmioTabItem<T>>,
@@ -1452,6 +1459,9 @@ private fun <T> NavigationTabContent(
     onIconBoundsChanged: ((Rect) -> Unit)? = null,
     style: GlasmioNavigationBarStyle,
 ) {
+    val labelVisibility = LocalGlasmioNavigationLabelVisibility.current
+    val effectiveLabelAlpha: (() -> Float)? = if (labelVisibility == null) labelAlpha else fun(): Float =
+        (labelAlpha?.invoke() ?: 1f) * labelVisibility.value.coerceIn(0f, 1f)
     val colors = LocalGlassColors.current
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     SfIcon(
@@ -1466,7 +1476,7 @@ private fun <T> NavigationTabContent(
         modifier = Modifier
             .then(
                 if (isHorizontal) Modifier
-                else if (labelAlpha != null) Modifier.navigationTabIconPadding(labelAlpha)
+                else if (effectiveLabelAlpha != null) Modifier.navigationTabIconPadding(effectiveLabelAlpha)
                 else Modifier.padding(top = 3.dp),
             )
             .then(
@@ -1503,20 +1513,20 @@ private fun <T> NavigationTabContent(
             .widthIn(max = labelMaxWidth)
             .then(
                 if (isHorizontal) {
-                    val collapse = if (labelAlpha != null) Modifier.collapseHorizontally(labelAlpha) else Modifier
+                    val collapse = if (effectiveLabelAlpha != null) Modifier.collapseHorizontally(effectiveLabelAlpha) else Modifier
                     collapse.padding(start = HorizontalNavigationLabelGap)
-                } else if (labelAlpha != null) {
-                    Modifier.collapseVertically(labelAlpha)
+                } else if (effectiveLabelAlpha != null) {
+                    Modifier.collapseVertically(effectiveLabelAlpha)
                 } else {
                     Modifier
                 },
             )
             .then(if (isHorizontal) Modifier else Modifier.padding(top = 1.dp, bottom = 4.dp))
             .then(
-                if (labelAlpha != null || (selected && selectedColorFilter != null) || rasterizeBeforeScale) {
+                if (effectiveLabelAlpha != null || (selected && selectedColorFilter != null) || rasterizeBeforeScale) {
                     Modifier.graphicsLayer {
-                        if (labelAlpha != null) {
-                            alpha = labelAlpha().coerceIn(0f, 1f)
+                        if (effectiveLabelAlpha != null) {
+                            alpha = effectiveLabelAlpha().coerceIn(0f, 1f)
                         }
                         if (selected) {
                             selectedColorFilter?.let { colorFilter = it.value }

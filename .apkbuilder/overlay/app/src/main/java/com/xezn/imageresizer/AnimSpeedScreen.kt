@@ -92,6 +92,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import com.xezn.imageresizer.anim.mosaicPath
 import com.xezn.imageresizer.anim.seg
 import com.xezn.imageresizer.anim.tabStyleEase
@@ -293,8 +295,8 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
         }
         Text(
             tr(
-                "اختر سرعة الحركات وأسلوب التنقل بين التبويبات.",
-                "Choose the animation speed and how tabs switch."
+                "اختر سرعة الحركات وأسلوب التنقل بين التبويبات وحركة الشريط السفلي.",
+                "Choose the animation speed, how tabs switch, and the bottom bar motion."
             ),
             color = ui.subText, fontSize = 15.sp,
             modifier = Modifier.padding(horizontal = 4.dp).stagger(1)
@@ -325,6 +327,18 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
         )
         Box(Modifier.stagger(6)) { TabAnimStage(ui, settings, ready) }
 
+        // ---- حركة الشريط السفلي (انتقلت من واجهة ثيم التطبيق) ----
+        SectionLabel(
+            ui,
+            tr("حركة الشريط السفلي", "Bottom bar motion"),
+            tr(
+                "يصغّر الشريط السفلي شوي لما تنزل بالصفحة، ويرجع لحجمه الطبيعي لما تطلع.",
+                "Slightly shrinks the bottom bar as you scroll down and restores it when you scroll up."
+            ),
+            Modifier.stagger(7)
+        )
+        Box(Modifier.stagger(7)) { BarShrinkSection(ui, settings) }
+
         Text(
             tr(
                 "الاختيار ينطبق فوراً على كل حركات التطبيق.",
@@ -344,6 +358,42 @@ private fun SectionLabel(ui: UiCtx, title: String, sub: String, modifier: Modifi
     ) {
         Text(title, color = ui.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text(sub, color = ui.subText, fontSize = 14.sp)
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  حركة الشريط السفلي: تصغير + إخفاء التسمية + معاينة                  */
+/* ------------------------------------------------------------------ */
+@Composable
+private fun BarShrinkSection(ui: UiCtx, settings: SettingsStore) {
+    IosGroup(ui) {
+        IosRow(
+            ui, tr("تصغير الشريط السفلي", "Shrink bottom bar"),
+            icon = R.drawable.ic_row_app, iconBg = IosColors.Green, titleMaxLines = 2
+        ) {
+            GlasmioControls(ui) {
+                GlasmioSwitch(
+                    checked = settings.barShrinkEnabled,
+                    onCheckedChange = { settings.updateBarShrink(it) },
+                    backdrop = rememberCanvasBackdrop(ui.cardBg)
+                )
+            }
+        }
+        IosDivider(ui)
+        IosRow(
+            ui, tr("اختفاء التسمية أثناء التصغير", "Hide labels while shrunk"),
+            icon = R.drawable.ic_row_text, iconBg = IosColors.Blue, titleMaxLines = 2
+        ) {
+            GlasmioControls(ui) {
+                GlasmioSwitch(
+                    checked = settings.barHideLabels,
+                    onCheckedChange = { settings.updateBarHideLabels(it) },
+                    backdrop = rememberCanvasBackdrop(ui.cardBg)
+                )
+            }
+        }
+        IosDivider(ui)
+        BarShrinkDemo(ui, Modifier.padding(16.dp), hideLabels = settings.barHideLabels)
     }
 }
 

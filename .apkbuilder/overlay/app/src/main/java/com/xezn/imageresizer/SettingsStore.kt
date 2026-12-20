@@ -72,6 +72,9 @@ class SettingsStore(context: Context) {
     /** true = الشريط السفلي يصغر شوي لما تنزل بالصفحة ويرجع لما تطلع (الافتراضي) */
     var barShrinkEnabled by mutableStateOf(prefs.getBoolean("bar_shrink", true))
         private set
+    /** true = أسماء التبويبات تختفي وقت ما الشريط السفلي يكون مصغّر (الافتراضي: ما تختفي) */
+    var barHideLabels by mutableStateOf(prefs.getBoolean("bar_hide_labels", false))
+        private set
     var accentIndex by mutableIntStateOf(prefs.getInt("accent_index", 0).coerceIn(0, AccentColors.size - 1))
         private set
     var customAccent by mutableStateOf(prefs.getBoolean("accent_custom", false))
@@ -201,6 +204,11 @@ class SettingsStore(context: Context) {
     fun updateBarShrink(value: Boolean) {
         barShrinkEnabled = value
         prefs.edit().putBoolean("bar_shrink", value).apply()
+    }
+
+    fun updateBarHideLabels(value: Boolean) {
+        barHideLabels = value
+        prefs.edit().putBoolean("bar_hide_labels", value).apply()
     }
 
     fun updateDarkMode(value: Boolean) {

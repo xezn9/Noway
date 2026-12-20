@@ -1359,7 +1359,7 @@ fun FormatScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
 /** ثيم Glasmio حول أدوات التحكم فقط */
 @Composable
-private fun GlasmioControls(ui: UiCtx, content: @Composable () -> Unit) {
+internal fun GlasmioControls(ui: UiCtx, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
         GlasmioTheme(isDark = ui.dark, content = content)
     }
@@ -1787,7 +1787,7 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
 
     // أي تعديل بالواجهة عن حالتها وقت الفتح → الزر يتحول من (×) إلى (تم)
     fun snapshot(): List<Any?> = listOf(
-        pendingDark ?: settings.darkMode, settings.bgStyle, settings.barShrinkEnabled,
+        pendingDark ?: settings.darkMode, settings.bgStyle,
         settings.accentIndex, settings.customAccent, settings.accentHue, settings.accentSat, settings.accentVal,
         settings.refraction, settings.blurLevel, settings.transparency, settings.iridescence,
         pendingIcon ?: settings.iconIndex
@@ -1897,24 +1897,6 @@ fun ThemeStudioOverlay(state: ThemeStudioState, ui: UiCtx, settings: SettingsSto
             IosDivider(ui)
             // رسم توضيحي للخلفيات الأربع (الضغط عليه يختار الخلفية)
             BackgroundStylePreviews(ui, selected = settings.bgStyle, onSelect = { settings.updateBgStyle(it) })
-        }
-
-        // حركة الشريط السفلي + عرض توضيحي يبين الحركة
-        Section(
-            c, ui,
-            footer = tr("يصغّر الشريط السفلي شوي لما تنزل بالصفحة، ويرجع لحجمه الطبيعي لما تطلع. طفّها إذا ما تحبها.", "Slightly shrinks the bottom bar as you scroll down and restores it when you scroll up. Turn it off if you don't like it.")
-        ) {
-            IosRow(ui, tr("تصغير الشريط السفلي", "Shrink bottom bar"), icon = R.drawable.ic_row_app, iconBg = IosColors.Green) {
-                GlasmioControls(ui) {
-                    GlasmioSwitch(
-                        checked = settings.barShrinkEnabled,
-                        onCheckedChange = { settings.updateBarShrink(it) },
-                        backdrop = rememberCanvasBackdrop(ui.cardBg)
-                    )
-                }
-            }
-            IosDivider(ui)
-            BarShrinkDemo(ui, Modifier.padding(16.dp))
         }
 
         Section(c, ui, footer = tr("تتحكم بالأزرار والبطاقات الزجاجية، وتشوف التغيير مباشرة وأنت تسحب.", "Controls the glass buttons and cards, and you see the change live as you drag.")) {

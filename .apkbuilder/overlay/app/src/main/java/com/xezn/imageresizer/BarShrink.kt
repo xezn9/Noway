@@ -29,6 +29,7 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.LocalGlasmioNavigationLabelVisibility
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -54,7 +55,7 @@ import com.xezn.imageresizer.delay
 
 /*
  * حركة الشريط السفلي: لما تنزل بأي صفحة الشريط يصغر شوي، ولما تطلع يرجع لحجمه الطبيعي.
- * تنطفي من الإعدادات، وبالإعدادات عرض توضيحي (BarShrinkDemo) يبين الحركة.
+ * تنطفي من واجهة الإنيميشن، وفيها عرض توضيحي (BarShrinkDemo) يبين الحركة.
  */
 object BarShrink {
     /** حجم الشريط وهو مصغّر (1 = الحجم الطبيعي) */
@@ -109,13 +110,19 @@ class BarShrinkConnection(
 /*  العرض التوضيحي (بالإعدادات)                                        */
 /* ------------------------------------------------------------------ */
 @Composable
-fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
+fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier, hideLabels: Boolean = false) {
     var compact by remember { mutableStateOf(false) }
     val scroll = remember { Animatable(0f) }
     val barScale by animateFloatAsState(
         targetValue = if (compact) BarShrink.Scale else 1f,
         animationSpec = BarShrink.spec(),
         label = "demoBarScale"
+    )
+    // نفس حركة إخفاء التسمية بالشريط الحقيقي
+    val labelVisibility = animateFloatAsState(
+        targetValue = if (compact && hideLabels) 0f else 1f,
+        animationSpec = tween(220),
+        label = "demoLabelVisibility"
     )
 
     // حلقة: ينزل بالصفحة (الشريط يصغر) ... يوقف ... يطلع (الشريط يرجع) ... يوقف
@@ -202,7 +209,10 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier) {
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
             ) {
-                CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+                CompositionLocalProvider(
+                    LocalGlasmioDisplayCutoutFixEnabled provides false,
+                    LocalGlasmioNavigationLabelVisibility provides labelVisibility
+                ) {
                     GlasmioTheme(
                         isDark = ui.dark,
                         colorScheme = remember(ui.dark, ui.accent) { glasmioColorScheme(ui.dark, ui.accent) }

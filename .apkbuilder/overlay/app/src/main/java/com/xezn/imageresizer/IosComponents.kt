@@ -142,6 +142,7 @@ fun IosRow(
     iconBg: Color = Color.Gray,
     onClick: (() -> Unit)? = null,
     fillTrailing: Boolean = false,
+    titleMaxLines: Int = 1,
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -168,7 +169,7 @@ fun IosRow(
         // العنوان ياخذ المتبقي ويقص بـ … لو ضاق المكان، والقيمة (trailing) تنقاس أول وتبقى سطر واحد (ما تنكسر)
         Text(
             title, color = ui.text, fontSize = 17.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis,
             modifier = if (fillTrailing) Modifier else Modifier.weight(1f)
         )
         if (!fillTrailing) Spacer(Modifier.width(8.dp))

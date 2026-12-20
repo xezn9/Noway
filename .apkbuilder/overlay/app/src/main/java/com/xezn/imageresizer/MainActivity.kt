@@ -60,6 +60,7 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.LocalGlasmioNavigationLabelVisibility
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -179,6 +180,12 @@ fun App(settings: SettingsStore) {
                 animationSpec = BarShrink.spec(),
                 label = "barShrinkScale"
             )
+            // خيار "إخفاء التسمية أثناء التصغير": أسماء التبويبات تخفت وتنطوي لما الشريط يكون مصغّر
+            val labelVisibility = animateFloatAsState(
+                targetValue = if (barShrink.compact && settings.barShrinkEnabled && settings.barHideLabels) 0f else 1f,
+                animationSpec = tween(220),
+                label = "barLabelVisibility"
+            )
             // تبديل التبويب = صفحة جديدة من فوق، فالشريط يرجع طبيعي
             LaunchedEffect(tab) { barShrink.compact = false }
 
@@ -274,7 +281,10 @@ fun App(settings: SettingsStore) {
 
                 val barDark = dark
                 // الشريط السفلي من مكتبة Glasmio (الثيم هنا يخص الشريط فقط، وباقي التطبيق ما يتأثر)
-                CompositionLocalProvider(LocalGlasmioDisplayCutoutFixEnabled provides false) {
+                CompositionLocalProvider(
+                    LocalGlasmioDisplayCutoutFixEnabled provides false,
+                    LocalGlasmioNavigationLabelVisibility provides labelVisibility
+                ) {
                     GlasmioTheme(
                         isDark = barDark,
                         colorScheme = remember(barDark, accent) { glasmioColorScheme(barDark, accent) }
