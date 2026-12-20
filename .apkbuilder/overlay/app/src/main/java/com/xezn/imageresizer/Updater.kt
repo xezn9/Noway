@@ -75,7 +75,7 @@ data class UpdateInfo(
     val size: Long
 )
 
-enum class UpdateError { Network, NoRelease, Download, BadFile }
+enum class UpdateError { Network, NoRelease, Download, BadFile, Unknown }
 
 sealed interface UpdateStatus {
     data object Idle : UpdateStatus
@@ -189,13 +189,19 @@ object UpdateManager {
     /** عند فتح التطبيق: تنظيف، فحص إذا فيه تحديث منزّل، وتشغيل/إيقاف العمل بالخلفية حسب الوضع */
     fun onAppStart(ctx: Context, auto: Boolean) {
         val app = ctx.applicationContext
-        applyMode(app, auto)
+        try {
+            applyMode(app, auto)
+        } catch (t: Throwable) {
+            CrashLogger.log(app, "UpdateManager.applyMode", t)
+        }
         // كل شي بالخلفية (قراءة الـ APK المنزّل تاخذ شوية وقت)، وما نعطّل فتح التطبيق
         job = scope.launch {
             mutex.withLock {
-                runCatching { cleanup(app) }
-                findReady(app)?.let { status = it }
-                if (auto) runCheck(app, true)
+                safe(app, "UpdateManager.onAppStart") {
+                    runCatching { cleanup(app) }
+                    findReady(app)?.let { status = it }
+                    if (auto) runCheck(app, true)
+                }
             }
         }
     }
@@ -217,19 +223,20 @@ object UpdateManager {
     fun check(ctx: Context, autoDownload: Boolean) {
         if (job?.isActive == true) return
         val app = ctx.applicationContext
-        job = scope.launch { mutex.withLock { runCheck(app, autoDownload) } }
+        job = scope.launch { mutex.withLock { safe(app, "UpdateManager.check") { runCheck(app, autoDownload) } } }
     }
 
     /** يستدعيه الـ Worker (يشتغل بالخلفية حتى لو التطبيق مسكّر) */
     suspend fun runAuto(ctx: Context) = withContext(Dispatchers.IO) {
-        mutex.withLock { runCheck(ctx.applicationContext, true) }
+        val app = ctx.applicationContext
+        mutex.withLock { safe(app, "UpdateManager.runAuto") { runCheck(app, true) } }
     }
 
     /** المستخدم ضغط "تنزيل" (الوضع اليدوي) */
     fun download(ctx: Context, info: UpdateInfo) {
         if (job?.isActive == true) return
         val app = ctx.applicationContext
-        job = scope.launch { mutex.withLock { runDownload(app, info) } }
+        job = scope.launch { mutex.withLock { safe(app, "UpdateManager.download") { runDownload(app, info) } } }
     }
 
     /** إعادة المحاولة بعد فشل */
@@ -246,6 +253,18 @@ object UpdateManager {
     /* ------------------------------------------------------------------ */
     /*  التحقق والتنزيل                                                    */
     /* ------------------------------------------------------------------ */
+
+    /** أي خطأ غير متوقع ينكتب بملف التقرير (Download) ويظهر للمستخدم كفشل، بدل ما يكرش التطبيق */
+    private fun safe(app: Context, where: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            CrashLogger.log(app, where, t)
+            status = UpdateStatus.Failed(UpdateError.Unknown)
+        }
+    }
 
     private fun runCheck(app: Context, autoDownload: Boolean) {
         if (status !is UpdateStatus.Ready) status = UpdateStatus.Checking

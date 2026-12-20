@@ -251,6 +251,7 @@ fun UpdateOverlay(state: UpdateDialogState, ui: UiCtx, settings: SettingsStore) 
                                 UpdateError.NoRelease -> tr("ما فيه إصدار منشور بعد", "No release has been published yet")
                                 UpdateError.Download -> tr("فشل تنزيل التحديث", "The update download failed")
                                 UpdateError.BadFile -> tr("ملف التحديث غير صالح", "The update file is not valid")
+                                UpdateError.Unknown -> tr("صار خطأ غير متوقع، انحفظ تقرير بمجلد Download", "Unexpected error. A report was saved to the Download folder")
                             }
                         )
                         DButtons(ui) {

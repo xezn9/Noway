@@ -2,6 +2,7 @@ package com.xezn.imageresizer
 
 import android.app.Activity
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -73,6 +74,14 @@ class MainActivity : ComponentActivity() {
         // تنزيل صور الأيقونات الثمان (مرة وحدة) لمعاينتها في الإعدادات
         IconArt.start(applicationContext)
         val settings = SettingsStore(this).also { appSettings = it }
+        // لو التطبيق كرّش قبل، نعلم المستخدم وين انحفظ تقرير السبب
+        CrashLogger.takePendingNotice(this)?.let {
+            Toast.makeText(
+                this,
+                tr("صار كراش وانحفظ تقريره بمجلد Download باسم:\n$it", "A crash happened. The report was saved in Download as:\n$it"),
+                Toast.LENGTH_LONG
+            ).show()
+        }
         // التحديثات: تنظيف، إظهار التحديث المنزّل (إن وجد)، وتشغيل التحديث التلقائي بالخلفية إذا كان مفعّل
         UpdateManager.onAppStart(applicationContext, settings.autoUpdate)
         setContent { App(settings) }
