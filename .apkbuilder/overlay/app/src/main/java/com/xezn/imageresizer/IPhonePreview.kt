@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -50,6 +51,9 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 fun IPhoneFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.(u: Dp) -> Unit) {
+    val realDir = LocalLayoutDirection.current
+    // الإطار نفسه دايماً LTR (وإلا ينزاح الشاشة يمين بالتطبيق العربي)، ومحتوى الشاشة يرجع لاتجاه التطبيق
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     BoxWithConstraints(modifier.aspectRatio(415f / 843f)) {
         val w = maxWidth
         val h = maxHeight
@@ -96,7 +100,9 @@ fun IPhoneFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.(u:
                 .absoluteOffset(w * 0.034f, h * 0.0132f)
                 .size(w * 0.932f, h * 0.9736f)
                 .clip(RoundedCornerShape(w * 0.122f))
-        ) { content(u) }
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides realDir) { content(u) }
+        }
 
         // الجزيرة الديناميكية فوق كل شي
         Canvas(Modifier.fillMaxSize()) {
@@ -108,9 +114,10 @@ fun IPhoneFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.(u:
             drawCircle(Color(0xFF1B2640), 2.4f * s, Offset(240f * s, 39.5f * s))
         }
     }
+    }
 }
 
-/** معاينة الواجهة داخل الآيفون: نفس شكل الإعدادات بالتطبيق، وكل الألوان تتبع [accent] مباشرة. */
+/** معاينة شاشة "الأبعاد" من التطبيق داخل الآيفون، وكل الألوان تتبع [accent] مباشرة. */
 @Composable
 fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier) {
     val dark = ui.dark
@@ -137,29 +144,62 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
             Column(Modifier.fillMaxSize()) {
                 Spacer(Modifier.height(pt(62f)))
 
-                // العنوان + زر دائري بلون التطبيق
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = pt(22f)),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // العنوان
+                Column(Modifier.fillMaxWidth().padding(horizontal = pt(22f))) {
+                    Text(tr("الأبعاد", "Dimensions"), color = txt, fontSize = fs(32f), fontWeight = FontWeight.Bold)
                     Text(
-                        tr("الإعدادات", "Settings"), color = txt, fontSize = fs(30f),
-                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        tr("حدّد الطول والعرض وشاهد النتيجة", "Set the width and height"),
+                        color = sub, fontSize = fs(15f), maxLines = 1
                     )
-                    Box(
-                        Modifier.size(pt(40f)).clip(CircleShape).background(accent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painterResource(R.drawable.ic_row_palette), null,
-                            Modifier.size(pt(22f)), colorFilter = ColorFilter.tint(onAccent)
+                }
+
+                Spacer(Modifier.height(pt(16f)))
+
+                // بطاقة الصورة (صورة تجريبية بألوان التطبيق)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = pt(18f))
+                        .height(pt(190f))
+                        .clip(RoundedCornerShape(pt(26f)))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(lerp(accent, Color.White, 0.35f), accent, lerp(accent, Color.Black, 0.5f))
+                            )
                         )
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        drawCircle(Color.White.copy(alpha = 0.85f), h * 0.13f, Offset(w * 0.74f, h * 0.27f))
+                        val far = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, h); lineTo(0f, h * 0.68f); lineTo(w * 0.28f, h * 0.42f)
+                            lineTo(w * 0.52f, h * 0.7f); lineTo(w * 0.74f, h * 0.5f); lineTo(w, h * 0.72f)
+                            lineTo(w, h); close()
+                        }
+                        drawPath(far, lerp(accent, Color.Black, 0.35f).copy(alpha = 0.9f))
+                        val near = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, h); lineTo(0f, h * 0.86f); lineTo(w * 0.34f, h * 0.66f)
+                            lineTo(w * 0.62f, h * 0.88f); lineTo(w * 0.84f, h * 0.74f); lineTo(w, h * 0.9f)
+                            lineTo(w, h); close()
+                        }
+                        drawPath(near, lerp(accent, Color.Black, 0.65f))
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = pt(12f))
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = pt(14f), vertical = pt(5f))
+                    ) {
+                        Text("1920 × 1080", color = Color.White, fontSize = fs(14f), fontWeight = FontWeight.SemiBold)
                     }
                 }
 
-                Spacer(Modifier.height(pt(18f)))
+                Spacer(Modifier.height(pt(14f)))
 
-                // بطاقة: مفتاح + سلايدرات
+                // العرض والطول
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -167,39 +207,50 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
                         .clip(RoundedCornerShape(pt(26f)))
                         .background(card)
                 ) {
-                    PreviewToggleRow(u, tr("الشفافية", "Transparency"), accent, onAccent, txt)
-                    Box(Modifier.fillMaxWidth().padding(start = pt(56f), end = pt(16f)).height(0.5.dp).background(divider))
-                    PreviewSliderRow(u, tr("الضبابية", "Blur"), "33%", 0.33f, accent, txt, sub)
-                    Box(Modifier.fillMaxWidth().padding(start = pt(56f), end = pt(16f)).height(0.5.dp).background(divider))
-                    PreviewSliderRow(u, tr("الانكسار", "Refraction"), "50%", 0.5f, accent, txt, sub)
+                    PreviewValueRow(u, R.drawable.ic_row_width, tr("العرض", "Width"), "1920", accent, onAccent, txt, sub)
+                    Box(Modifier.fillMaxWidth().padding(start = pt(58f), end = pt(16f)).height(0.5.dp).background(divider))
+                    PreviewValueRow(u, R.drawable.ic_row_height, tr("الطول", "Height"), "1080", accent, onAccent, txt, sub)
                 }
 
-                Spacer(Modifier.height(pt(18f)))
+                Spacer(Modifier.height(pt(14f)))
 
-                // الأزرار
+                // تحجيم سريع
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = pt(18f)),
-                    verticalArrangement = Arrangement.spacedBy(pt(10f))
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = pt(18f))
+                        .clip(RoundedCornerShape(pt(26f)))
+                        .background(card)
+                        .padding(horizontal = pt(16f), vertical = pt(12f)),
+                    verticalArrangement = Arrangement.spacedBy(pt(6f))
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(pt(54f)).clip(CircleShape).background(accent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            tr("حفظ", "Save"), color = onAccent, fontSize = fs(19f),
-                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("تحجيم سريع", "Quick scale"), color = txt, fontSize = fs(17f), modifier = Modifier.weight(1f))
+                        Text("60%", color = accent, fontSize = fs(16f), fontWeight = FontWeight.Bold)
                     }
-                    Box(
-                        Modifier.fillMaxWidth().height(pt(54f)).clip(CircleShape)
-                            .background(accent.copy(alpha = 0.20f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            tr("إلغاء", "Cancel"), color = accent, fontSize = fs(19f),
-                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-                        )
+                    Row(Modifier.fillMaxWidth().height(pt(26f)), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(0.6f).height(pt(6f)).clip(CircleShape).background(accent))
+                        Box(Modifier.size(pt(30f), pt(20f)).clip(CircleShape).background(Color.White))
+                        Box(Modifier.weight(0.4f).height(pt(6f)).clip(CircleShape).background(txt.copy(alpha = 0.18f)))
                     }
+                }
+
+                Spacer(Modifier.height(pt(14f)))
+
+                // زر التصدير
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = pt(18f))
+                        .height(pt(54f))
+                        .clip(CircleShape)
+                        .background(accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        tr("تصدير الصورة", "Export photo"), color = onAccent, fontSize = fs(19f),
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                    )
                 }
 
                 Spacer(Modifier.weight(1f))
@@ -216,10 +267,10 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val tabs = listOf(
-                        R.drawable.ic_tab_resize to false,
+                        R.drawable.ic_tab_resize_fill to true,
                         R.drawable.ic_tab_size to false,
                         R.drawable.ic_tab_contact to false,
-                        R.drawable.ic_tab_settings_fill to true
+                        R.drawable.ic_tab_settings to false
                     )
                     tabs.forEach { (icon, selected) ->
                         Box(
@@ -287,49 +338,26 @@ fun IPhoneAccentPreview(ui: UiCtx, accent: Color, modifier: Modifier = Modifier)
     }
 }
 
+/** صف "أيقونة + عنوان + قيمة (بكسل)" مثل صفوف شاشة الأبعاد. */
 @Composable
-private fun PreviewToggleRow(u: Dp, title: String, accent: Color, onAccent: Color, txt: Color) {
+private fun PreviewValueRow(
+    u: Dp, icon: Int, title: String, value: String,
+    accent: Color, onAccent: Color, txt: Color, sub: Color
+) {
     Row(
-        Modifier.fillMaxWidth().height(u * 58f).padding(horizontal = u * 16f),
+        Modifier.fillMaxWidth().height(u * 56f).padding(horizontal = u * 16f),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier.size(u * 30f).clip(RoundedCornerShape(u * 8f)).background(accent),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                painterResource(R.drawable.ic_row_photo), null, Modifier.size(u * 18f),
-                colorFilter = ColorFilter.tint(onAccent)
-            )
+            Image(painterResource(icon), null, Modifier.size(u * 18f), colorFilter = ColorFilter.tint(onAccent))
         }
         Spacer(Modifier.width(u * 12f))
         Text(title, color = txt, fontSize = (u.value * 18f).sp, modifier = Modifier.weight(1f))
-        Box(
-            Modifier.size(u * 52f, u * 32f).clip(CircleShape).background(accent).padding(u * 3f),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Box(Modifier.size(u * 26f).clip(CircleShape).background(Color.White))
-        }
-    }
-}
-
-@Composable
-private fun PreviewSliderRow(
-    u: Dp, title: String, value: String, frac: Float, accent: Color, txt: Color, sub: Color
-) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = u * 16f, vertical = u * 10f),
-        verticalArrangement = Arrangement.spacedBy(u * 4f)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = txt, fontSize = (u.value * 18f).sp, modifier = Modifier.weight(1f))
-            Text(value, color = sub, fontSize = (u.value * 15f).sp)
-        }
-        Row(Modifier.fillMaxWidth().height(u * 26f), verticalAlignment = Alignment.CenterVertically) {
-            val f = frac.coerceIn(0.05f, 0.95f)
-            Box(Modifier.weight(f).height(u * 6f).clip(CircleShape).background(accent))
-            Box(Modifier.size(u * 30f, u * 20f).clip(CircleShape).background(Color.White))
-            Box(Modifier.weight(1f - f).height(u * 6f).clip(CircleShape).background(txt.copy(alpha = 0.18f)))
-        }
+        Text(value, color = txt, fontSize = (u.value * 18f).sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(u * 6f))
+        Text(tr("بكسل", "px"), color = sub, fontSize = (u.value * 15f).sp)
     }
 }
