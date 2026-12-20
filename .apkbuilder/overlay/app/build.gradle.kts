@@ -13,7 +13,9 @@ android {
         targetSdk = 36
         // كل بناء ياخذ versionCode أعلى من اللي قبله (دقائق منذ 1970)، فالتحديث ينزل فوق القديم دايماً
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
-        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "dev"}"
+        // رقم الإصدار اللي يقارنه التحديث التلقائي مع Release بريبو flutter-. أرفعه بكل تحديث جديد،
+        // والـ Release لازم يكون tag مثل ImageResizer-v1.1.1 (نفس الرقم) وفيه ملف APK
+        versionName = "1.1.0"
     }
 
     // توقيع ثابت: نفس الملف imageresizer-release.jks لكل بناء (debug و release)،
@@ -68,14 +70,12 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    // التحديث التلقائي بالخلفية (يتحقق وينزّل التحديث كل 6 ساعات)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Liquid Glass الحقيقية (نفس نسخة الـ catalog)
     // إزالة الخلفية على الجهاز (ML Kit Subject Segmentation)
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
-    // تحديد الشخص بدقة: وجه (لتحديد منطقة الشعر) + خريطة "شخص" + تسمية الأغراض (كرسي/سيارة/سماء...)
-    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
-    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
-    implementation("com.google.mlkit:image-labeling:17.0.9")
 
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")

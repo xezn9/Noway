@@ -60,6 +60,9 @@ class SettingsStore(context: Context) {
         private set
     var darkMode by mutableStateOf(prefs.getBoolean("dark_mode", true))
         private set
+    /** true = تحديث تلقائي (ينزّل التحديث لحاله ويطلع للمستخدم زر تثبيت عند فتح التطبيق)، false = تحديث يدوي. الافتراضي تلقائي */
+    var autoUpdate by mutableStateOf(prefs.getBoolean("auto_update", true))
+        private set
     /** عنوان سيرفر إزالة الخلفية (FastAPI + rembg)، مثل http://192.168.1.5:8000 */
     var bgServerUrl by mutableStateOf(prefs.getString("bg_server_url", "") ?: "")
         private set
@@ -185,6 +188,11 @@ class SettingsStore(context: Context) {
     fun updateFormat(value: String) {
         format = value
         prefs.edit().putString("format", value).apply()
+    }
+
+    fun updateAutoUpdate(value: Boolean) {
+        autoUpdate = value
+        prefs.edit().putBoolean("auto_update", value).apply()
     }
 
     fun updateUseCustomName(value: Boolean) {

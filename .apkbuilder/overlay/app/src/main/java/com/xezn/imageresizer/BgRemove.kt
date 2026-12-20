@@ -112,12 +112,6 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
-import com.google.mlkit.vision.segmentation.Segmentation
-import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
-import com.google.mlkit.vision.face.FaceDetection
-import com.google.mlkit.vision.face.FaceDetectorOptions
-import com.google.mlkit.vision.label.ImageLabeling
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 
 /* ------------------------------------------------------------------ */
 /*  تبويب "خلفية": إزالة الخلفية عبر السيرفر (FastAPI + rembg/BiRefNet) */
@@ -150,202 +144,182 @@ private class BgState {
     var error by mutableStateOf<String?>(null)
     var savedMsg by mutableStateOf<String?>(null)
     var urlOpen by mutableStateOf(false)
-    var mode by mutableIntStateOf(PersonCutout.MODE_OBJECTS)   // 0 شخص فقط، 1 + أغراضه، 2 + الجدار
-    var included by mutableStateOf<List<String>>(emptyList())  // الأغراض اللي انضمت للشخص بآخر نتيجة
-    var personFound by mutableStateOf(true)
 }
 
 private val bgSession = BgState()
 
-private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long, val included: List<String>, val personFound: Boolean)
+private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long)
 
 /**
- * إزالة الخلفية على الجهاز بـ ML Kit، وبعدها محرّك PersonCutout (ملف مستقل) يقرر:
- *  - مين الشخص (وجه + خريطة شخص + أكبر كائن)، ويحسّن الشعر والملابس والحواف،
- *  - أي أغراض تلمسه تنضم معه (سيارة، كرسي، وردة بيده...) وبالوضع الثالث الجدار اللي يتكئ عليه.
- * مكتوبة بشكل عادي (blocking) وتشتغل على خيط الخلفية.
+ * إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة).
+ * مكتوبة بشكل عادي (blocking) وتشتغل على خيط الخلفية، حتى ما يخرّبها تصغير الكود R8 مثل coroutines المعقدة.
+ * ناخذ قناع الثقة (mask) من ML Kit ونصقله بنفسنا (حواف نظيفة بدون هالة بيضاء) بدل الصورة الجاهزة.
  */
 private object BgSegmenter {
-    private class SegOut(val fg: FloatArray, val subjects: List<SubMask>)
-
-    /** أول مرة النموذج ينحمّل من خدمات Google: ننتظر ونعيد المحاولة */
-    private fun <T> withModel(maxAttempts: Int, block: () -> T): T {
+    fun run(ctx: Context, uri: Uri): BgResult {
+        val start = System.currentTimeMillis()
+        val src = ImageUtils.decodeFull(ctx, uri, 4_000_000L)
+        val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
+        val segmenter = SubjectSegmentation.getClient(options)
         var lastMsg = ""
-        for (attempt in 0 until maxAttempts) {
-            try {
-                return block()
-            } catch (e: Exception) {
-                val cause: Throwable = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
-                lastMsg = cause.message ?: ""
-                val m = lastMsg.lowercase()
-                if (m.contains("module") || m.contains("download")) Thread.sleep(3000) else throw cause
+        try {
+            for (attempt in 0..15) {
+                try {
+                    val result = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)))
+                    val mask = result.foregroundConfidenceMask
+                        ?: throw IOException(tr("ما لقيت شي بالصورة", "No subject found"))
+                    val fg = refineCutout(src, mask)
+                    val bos = ByteArrayOutputStream()
+                    fg.compress(Bitmap.CompressFormat.PNG, 100, bos)
+                    return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start)
+                } catch (e: Exception) {
+                    val cause: Throwable = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
+                    lastMsg = cause.message ?: ""
+                    val m = lastMsg.lowercase()
+                    // أول مرة: النموذج ينحمّل من خدمات Google، ننتظر ونعيد المحاولة
+                    if (m.contains("module") || m.contains("download")) {
+                        Thread.sleep(3000)
+                    } else {
+                        throw cause
+                    }
+                }
             }
+        } finally {
+            segmenter.close()
         }
         throw IOException(lastMsg.ifBlank { "timeout" })
     }
 
-    private fun segment(bmp: Bitmap, w: Int, h: Int): SegOut {
-        val options = SubjectSegmenterOptions.Builder()
-            .enableForegroundConfidenceMask()
-            .enableMultipleSubjects(
-                SubjectSegmenterOptions.SubjectResultOptions.Builder().enableConfidenceMask().build()
-            )
-            .build()
-        val segmenter = SubjectSegmentation.getClient(options)
-        try {
-            val result = withModel(15) { Tasks.await(segmenter.process(InputImage.fromBitmap(bmp, 0))) }
-            val fgBuf = result.foregroundConfidenceMask
-                ?: throw IOException(tr("ما لقيت شي بالصورة", "No subject found"))
-            fgBuf.rewind()
-            if (fgBuf.remaining() < w * h) throw IOException(tr("قناع غير صالح", "Invalid mask"))
-            val fg = FloatArray(w * h)
-            fgBuf.get(fg, 0, w * h)
-            val subs = ArrayList<SubMask>()
-            for (sj in result.subjects) {
-                val cm = sj.confidenceMask ?: continue
-                val sw = sj.width
-                val sh = sj.height
-                if (sw <= 0 || sh <= 0) continue
-                cm.rewind()
-                val v = FloatArray(sw * sh)
-                cm.get(v, 0, min(v.size, cm.remaining()))
-                subs.add(SubMask(sj.startX, sj.startY, sw, sh, v))
-            }
-            return SegOut(fg, subs)
-        } finally {
-            segmenter.close()
-        }
-    }
-
-    /** خريطة "احتمال شخص" (تساعد بالشعر وتحديد الشخص). اختيارية: لو فشلت نكمل بدونها */
-    private fun selfie(bmp: Bitmap, w: Int, h: Int): FloatArray? {
-        return try {
-            val opts = SelfieSegmenterOptions.Builder()
-                .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
-                .build()
-            val seg = Segmentation.getClient(opts)
-            try {
-                val m = Tasks.await(seg.process(InputImage.fromBitmap(bmp, 0)))
-                val bb = m.buffer
-                bb.rewind()
-                val fb = bb.asFloatBuffer()
-                val mw = m.width
-                val mh = m.height
-                val out = FloatArray(w * h)
-                if (mw == w && mh == h && fb.remaining() >= w * h) {
-                    fb.get(out, 0, w * h)
-                    out
-                } else if (mw > 0 && mh > 0 && fb.remaining() >= mw * mh) {
-                    val tmp = FloatArray(mw * mh)
-                    fb.get(tmp, 0, mw * mh)
-                    for (y in 0 until h) {
-                        val sy = min(mh - 1, y * mh / h)
-                        for (x in 0 until w) out[y * w + x] = tmp[sy * mw + min(mw - 1, x * mw / w)]
-                    }
-                    out
-                } else null
-            } finally {
-                seg.close()
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /** مستطيلات الوجوه [l,t,r,b] (اختيارية) */
-    private fun faces(bmp: Bitmap): List<IntArray> {
-        return try {
-            val opts = FaceDetectorOptions.Builder()
-                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-                .setMinFaceSize(0.05f)
-                .build()
-            val det = FaceDetection.getClient(opts)
-            try {
-                val fs = withModel(4) { Tasks.await(det.process(InputImage.fromBitmap(bmp, 0))) }
-                fs.map { f ->
-                    val b = f.boundingBox
-                    intArrayOf(b.left, b.top, b.right, b.bottom)
-                }
-            } finally {
-                det.close()
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    /** يسمّي المنطقة المرشّحة (كرسي، سيارة، سماء...) عشان نرفض الخلفية ونعرض اسم الغرض */
-    private class Namer(val px: IntArray, val w: Int, val h: Int) : RegionNamer, AutoCloseable {
-        private val client = ImageLabeling.getClient(
-            ImageLabelerOptions.Builder().setConfidenceThreshold(0.3f).build()
-        )
-
-        override fun labels(region: RegionCrop): List<Pair<String, Float>> {
-            val bw = region.right - region.left
-            val bh = region.bottom - region.top
-            if (bw < 8 || bh < 8) return emptyList()
-            val sc = min(1f, 224f / max(bw, bh))
-            val cw = max(8, (bw * sc).toInt())
-            val ch = max(8, (bh * sc).toInt())
-            val arr = IntArray(cw * ch)
-            for (y in 0 until ch) {
-                val sy = (region.top + y / sc).toInt().coerceIn(0, h - 1)
-                for (x in 0 until cw) {
-                    val sx = (region.left + x / sc).toInt().coerceIn(0, w - 1)
-                    arr[y * cw + x] = if (region.inside(sx, sy)) px[sy * w + sx] else 0xFF808080.toInt()
-                }
-            }
-            val bmp = Bitmap.createBitmap(arr, cw, ch, Bitmap.Config.ARGB_8888)
-            return try {
-                Tasks.await(client.process(InputImage.fromBitmap(bmp, 0))).map { it.text to it.confidence }
-            } catch (e: Exception) {
-                emptyList()
-            } finally {
-                bmp.recycle()
-            }
-        }
-
-        override fun close() {
-            client.close()
-        }
-    }
-
-    fun run(ctx: Context, uri: Uri, mode: Int): BgResult {
-        val start = System.currentTimeMillis()
-        val src = ImageUtils.decodeFull(ctx, uri, 4_000_000L)
+    /**
+     * صقل القص:
+     * 1) نشدّ القناع (smoothstep) فتختفي الأطراف الباهتة اللي فيها لون الخلفية.
+     * 2) ننحف الحافة بكسل (أو 2 للصور الكبيرة) ونعمل لها نعومة خفيفة.
+     * 3) نبدّل لون بكسلات الحافة بلون الشخص من الداخل (تنظيف التلوّث اللوني) فما تبقى حواف بيضاء.
+     */
+    private fun refineCutout(src: Bitmap, mask: FloatBuffer): Bitmap {
         val w = src.width
         val h = src.height
-        val px = IntArray(w * h)
+        val n = w * h
+        mask.rewind()
+        if (mask.remaining() < n) throw IOException(tr("قناع غير صالح", "Invalid mask"))
+
+        // 1) شدّ القناع
+        val lo = 0.35f
+        val hi = 0.85f
+        var a = ByteArray(n)
+        for (i in 0 until n) {
+            val m = mask.get()
+            val t = ((m - lo) / (hi - lo)).coerceIn(0f, 1f)
+            val sm = t * t * (3f - 2f * t)
+            a[i] = (sm * 255f + 0.5f).toInt().toByte()
+        }
+
+        // 2) تنحيف + نعومة
+        val r = if (max(w, h) > 2000) 2 else 1
+        var tmp = ByteArray(n)
+        minPass(a, tmp, w, h, r, true)
+        minPass(tmp, a, w, h, r, false)
+        boxPass(a, tmp, w, h, 1, true)
+        boxPass(tmp, a, w, h, 1, false)
+
+        // 3) تنظيف لون الحواف
+        val px = IntArray(n)
         src.getPixels(px, 0, w, 0, 0, w, h)
-
-        val first = segment(src, w, h)
-        val selfieMask = selfie(src, w, h)
-        val faceList = faces(src)
-        val info = PersonCutout.findPerson(w, h, first.fg, first.subjects, selfieMask, faceList)
-
-        var second: List<SubMask> = emptyList()
-        var namer: Namer? = null
-        try {
-            if (mode >= PersonCutout.MODE_OBJECTS && info.found) {
-                namer = Namer(px, w, h)
-                // تمريرة ثانية بعد "محو" الشخص: يطلع الغرض اللي وراه أو تحته كغرض مستقل
-                val erased = PersonCutout.eraseForSecondPass(px, w, h, info.layer)
-                val bmp2 = Bitmap.createBitmap(erased, w, h, Bitmap.Config.ARGB_8888)
-                try {
-                    second = segment(bmp2, w, h).subjects
-                } catch (e: Exception) {
-                    second = emptyList()
-                } finally {
-                    bmp2.recycle()
+        val state = ByteArray(n)   // 1 = لون موثوق، 0 = غير معروف، 2 = انملى بهذي الجولة
+        for (i in 0 until n) {
+            if ((a[i].toInt() and 0xFF) >= 245) state[i] = 1
+        }
+        for (pass in 0 until 5) {
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    val i = row + x
+                    if (state[i].toInt() != 0 || a[i].toInt() == 0) continue
+                    var rs = 0
+                    var gs = 0
+                    var bs = 0
+                    var cnt = 0
+                    val y0 = if (y > 0) y - 1 else y
+                    val y1 = if (y < h - 1) y + 1 else y
+                    val x0 = if (x > 0) x - 1 else x
+                    val x1 = if (x < w - 1) x + 1 else x
+                    for (yy in y0..y1) {
+                        for (xx in x0..x1) {
+                            val j = yy * w + xx
+                            if (state[j].toInt() == 1) {
+                                val c = px[j]
+                                rs += (c shr 16) and 0xFF
+                                gs += (c shr 8) and 0xFF
+                                bs += c and 0xFF
+                                cnt++
+                            }
+                        }
+                    }
+                    if (cnt > 0) {
+                        px[i] = (0xFF shl 24) or ((rs / cnt) shl 16) or ((gs / cnt) shl 8) or (bs / cnt)
+                        state[i] = 2
+                    }
                 }
             }
-            val res = PersonCutout.compose(w, h, px, first.fg, first.subjects, info, second, mode, namer)
-            val out = Bitmap.createBitmap(res.argb, w, h, Bitmap.Config.ARGB_8888)
-            val bos = ByteArrayOutputStream()
-            out.compress(Bitmap.CompressFormat.PNG, 100, bos)
-            return BgResult(bos.toByteArray(), out, System.currentTimeMillis() - start, res.included, res.personFound)
-        } finally {
-            namer?.close()
+            for (i in 0 until n) if (state[i].toInt() == 2) state[i] = 1
+        }
+
+        // التركيب النهائي: لون نظيف + ألفا مصقولة
+        for (i in 0 until n) {
+            val al = a[i].toInt() and 0xFF
+            px[i] = if (al == 0) 0 else (al shl 24) or (px[i] and 0xFFFFFF)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun minPass(src: ByteArray, dst: ByteArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var m = 255
+                if (horizontal) {
+                    val x0 = max(0, x - r)
+                    val x1 = min(w - 1, x + r)
+                    for (k in x0..x1) {
+                        val v = src[y * w + k].toInt() and 0xFF
+                        if (v < m) m = v
+                    }
+                } else {
+                    val y0 = max(0, y - r)
+                    val y1 = min(h - 1, y + r)
+                    for (k in y0..y1) {
+                        val v = src[k * w + x].toInt() and 0xFF
+                        if (v < m) m = v
+                    }
+                }
+                dst[y * w + x] = m.toByte()
+            }
+        }
+    }
+
+    private fun boxPass(src: ByteArray, dst: ByteArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0
+                var cnt = 0
+                if (horizontal) {
+                    val x0 = max(0, x - r)
+                    val x1 = min(w - 1, x + r)
+                    for (k in x0..x1) {
+                        sum += src[y * w + k].toInt() and 0xFF
+                        cnt++
+                    }
+                } else {
+                    val y0 = max(0, y - r)
+                    val y1 = min(h - 1, y + r)
+                    for (k in y0..y1) {
+                        sum += src[k * w + x].toInt() and 0xFF
+                        cnt++
+                    }
+                }
+                dst[y * w + x] = (sum / cnt).toByte()
+            }
         }
     }
 }
@@ -445,8 +419,6 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 st.image = loaded
                 st.result = null
                 st.resultBytes = null
-                st.included = emptyList()
-                st.personFound = true
                 st.error = null
                 st.savedMsg = null
                 st.wipe = 0.5f
@@ -472,13 +444,11 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             st.busy = true
             st.error = null
             st.savedMsg = null
-            val r = withContext(Dispatchers.IO) { runCatching { BgSegmenter.run(ctx, img.uri, st.mode) } }
+            val r = withContext(Dispatchers.IO) { runCatching { BgSegmenter.run(ctx, img.uri) } }
             st.busy = false
             r.onSuccess {
                 st.resultBytes = it.bytes
                 st.tookMs = it.ms
-                st.included = it.included
-                st.personFound = it.personFound
                 st.result = it.bitmap
             }.onFailure {
                 st.error = bgFriendlyError(it)
@@ -527,32 +497,6 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             BgStage(ui, st, busySec) { openPicker() }
         }
 
-        // وضع القص: شخص فقط / + أغراضه / + الجدار. تغييره بعد النتيجة يعيد القص مباشرة
-        if (img != null) {
-            Column(Modifier.fillMaxWidth().bgRise(c), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BgModeRow(ui, st.mode, enabled = !st.busy && !st.loading) { i ->
-                    if (i != st.mode) {
-                        st.mode = i
-                        if (st.result != null) runRemove()
-                    }
-                }
-                Text(
-                    when (st.mode) {
-                        PersonCutout.MODE_PERSON -> tr("الشخص فقط، وأي غرض ثاني ينحذف", "Person only, everything else is removed")
-                        PersonCutout.MODE_OBJECTS -> tr(
-                            "الشخص مع الأغراض اللي يلمسها: سيارة، كرسي، وردة بيده...",
-                            "Person plus whatever touches them: car, chair, a flower in hand..."
-                        )
-                        else -> tr(
-                            "كمان الجدار أو السطح المسطّح اللي يتكئ عليه (تجريبي)",
-                            "Also the wall or flat surface they lean on (experimental)"
-                        )
-                    },
-                    color = ui.subText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-        }
-
         // ألوان الخلفية (للمعاينة والحفظ)
         if (result != null) {
             Column(Modifier.fillMaxWidth().bgRise(c), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -582,25 +526,6 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     ),
                     color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
-            }
-            if (result != null) {
-                if (!st.personFound) {
-                    Text(
-                        tr("ما تعرفت على شخص بالصورة، فقصيت العنصر الأبرز", "No person found, so I cut out the main subject"),
-                        color = ui.subText, fontSize = 13.sp
-                    )
-                } else if (st.mode >= PersonCutout.MODE_OBJECTS) {
-                    val arabic = Lang.current == AppLang.Ar
-                    if (st.included.isEmpty()) {
-                        Text(tr("ما لقيت أغراض تلمس الشخص", "No objects touching the person"), color = ui.subText, fontSize = 13.sp)
-                    } else {
-                        Text(
-                            tr("انضم للشخص: ", "Kept with the person: ") +
-                                st.included.joinToString(tr("، ", ", ")) { PersonCutout.displayName(it, arabic) },
-                            color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
             }
             st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
             st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
@@ -906,41 +831,6 @@ private fun BgChecker(dark: Boolean, solid: Color?, modifier: Modifier = Modifie
                 if ((row + col) % 2 == 1) {
                     drawRect(b, Offset(col * s, row * s), Size(s, s))
                 }
-            }
-        }
-    }
-}
-
-/* ------------------------------ وضع القص ------------------------------ */
-
-@Composable
-private fun BgModeRow(ui: UiCtx, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
-    val labels = listOf(
-        tr("شخص فقط", "Person only"),
-        tr("شخص + أغراضه", "Person + items"),
-        tr("+ الجدار", "+ Wall")
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEachIndexed { i, label ->
-            val sel = i == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(if (sel) ui.accent.copy(alpha = 0.22f) else ui.fieldBg)
-                    .border(1.2.dp, if (sel) ui.accent else Color.Transparent, CircleShape)
-                    .bgClickable(enabled = enabled) { onSelect(i) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    color = if (sel) ui.accent else ui.subText,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

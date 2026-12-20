@@ -5,6 +5,9 @@
     <!-- تنزيل إطارات حركة صفحة التواصل من GitHub -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- تثبيت التحديث اللي ينزل من GitHub (يطلب من المستخدم يسمح مرة وحدة) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- المستعرض المدمج يقرأ صور الجهاز -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -29,7 +32,6 @@
 
     <application
         android:allowBackup="true"
-        android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher_0"
         android:roundIcon="@mipmap/ic_launcher_0"
@@ -41,7 +43,18 @@
         <!-- ينزّل نموذج إزالة الخلفية مقدماً عند تثبيت التطبيق -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="subject_segment,face" />
+            android:value="subject_segment" />
+
+        <!-- يعطي مثبّت النظام صلاحية قراءة ملف التحديث (filesDir/updates) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

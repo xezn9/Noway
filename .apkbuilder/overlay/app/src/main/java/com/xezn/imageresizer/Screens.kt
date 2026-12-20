@@ -1795,16 +1795,9 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
 
-            // التحقق من وجود تحديثات: الزر موجود بس بدون وظيفة حالياً (نربطه لاحقاً)
+            // التحقق من وجود تحديثات: يفتح قائمة (تحديث يدوي / تحديث تلقائي)، والتحديثات تجي من GitHub Releases (Updater.kt)
             IosDivider(ui)
-            IosRow(
-                ui, tr("التحقق من وجود تحديثات", "Check for updates"),
-                icon = R.drawable.ic_row_app,
-                iconBg = IosColors.Green,
-                onClick = { /* TODO: فارغ مؤقتاً */ }
-            ) {
-                IosChevron(ui)
-            }
+            UpdateMenuRow(ui, settings)
 
             // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
             IosDivider(ui)

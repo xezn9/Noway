@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
         // تنزيل صور الأيقونات الثمان (مرة وحدة) لمعاينتها في الإعدادات
         IconArt.start(applicationContext)
         val settings = SettingsStore(this).also { appSettings = it }
+        // التحديثات: تنظيف، إظهار التحديث المنزّل (إن وجد)، وتشغيل التحديث التلقائي بالخلفية إذا كان مفعّل
+        UpdateManager.onAppStart(applicationContext, settings.autoUpdate)
         setContent { App(settings) }
     }
 
@@ -115,6 +117,7 @@ fun App(settings: SettingsStore) {
     val animSpeedScreen = remember { AnimSpeedScreenState() }
     val themeReveal = remember { ThemeRevealState() }
     val themeStudio = remember { ThemeStudioState() }
+    val updateDialog = remember { UpdateDialogState() }
     val glassStyle = remember(settings) { GlassStyle(settings) }
     val backdropAll = rememberLayerBackdrop()
     val backdropBg = rememberLayerBackdrop()
@@ -145,6 +148,7 @@ fun App(settings: SettingsStore) {
             LocalAnimSpeedScreen provides animSpeedScreen,
             LocalThemeReveal provides themeReveal,
             LocalThemeStudio provides themeStudio,
+            LocalUpdateDialog provides updateDialog,
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
@@ -329,6 +333,9 @@ fun App(settings: SettingsStore) {
 
                 // واجهة سرعة الانيميشن (تنفتح من زر بالإعدادات): شاشة كاملة فيها معاينة للسرعات
                 AnimSpeedOverlay(animSpeedScreen, uiForContent, settings)
+
+                // نافذة التحديث (يدوي/تلقائي): التحقق، التنزيل، والتثبيت
+                UpdateOverlay(updateDialog, uiForContent, settings)
 
                 // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
                 ThemeRevealOverlay(themeReveal)
