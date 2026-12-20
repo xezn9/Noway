@@ -104,6 +104,7 @@ import kotlin.math.ceil
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
@@ -146,49 +147,43 @@ private val bgSession = BgState()
 
 private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long)
 
-/** إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة) */
+/**
+ * إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة).
+ * مكتوبة بشكل عادي (blocking) وتشتغل على خيط الخلفية، حتى ما يخرّبها تصغير الكود R8 مثل coroutines المعقدة.
+ */
 private object BgSegmenter {
-    suspend fun run(ctx: Context, uri: Uri): BgResult {
+    fun run(ctx: Context, uri: Uri): BgResult {
         val start = System.currentTimeMillis()
-        val src = withContext(Dispatchers.IO) { ImageUtils.decodeFull(ctx, uri, 6_000_000L) }
+        val src = ImageUtils.decodeFull(ctx, uri, 6_000_000L)
         val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
         val segmenter = SubjectSegmentation.getClient(options)
+        var lastMsg = ""
         try {
-            var attempt = 0
-            while (true) {
+            for (attempt in 0..15) {
                 try {
-                    val fg = segment(segmenter, src)
-                    val bytes = withContext(Dispatchers.IO) {
-                        ByteArrayOutputStream().also { fg.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-                    }
-                    return BgResult(bytes, fg, System.currentTimeMillis() - start)
+                    val result = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)))
+                    val fg = result.foregroundBitmap
+                        ?: throw IOException(tr("ما لقيت شي بالصورة", "No subject found"))
+                    val bos = ByteArrayOutputStream()
+                    fg.compress(Bitmap.CompressFormat.PNG, 100, bos)
+                    return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start)
                 } catch (e: Exception) {
-                    // أول مرة: النموذج ينحمّل من خدمات Google، ننتظره ونعيد المحاولة
-                    val m = (e.message ?: "").lowercase()
-                    val notReady = m.contains("module") || m.contains("download")
-                    if (notReady && attempt < 15) {
-                        attempt++
-                        kotlinx.coroutines.delay(3000)
+                    val cause: Throwable = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
+                    lastMsg = cause.message ?: ""
+                    val m = lastMsg.lowercase()
+                    // أول مرة: النموذج ينحمّل من خدمات Google، ننتظر ونعيد المحاولة
+                    if (m.contains("module") || m.contains("download")) {
+                        Thread.sleep(3000)
                     } else {
-                        throw e
+                        throw cause
                     }
                 }
             }
         } finally {
             segmenter.close()
         }
+        throw IOException(lastMsg.ifBlank { "timeout" })
     }
-
-    private suspend fun segment(seg: SubjectSegmenter, bmp: Bitmap): Bitmap =
-        suspendCancellableCoroutine { cont ->
-            seg.process(InputImage.fromBitmap(bmp, 0))
-                .addOnSuccessListener { r ->
-                    val fg = r.foregroundBitmap
-                    if (fg != null) cont.resume(fg)
-                    else cont.resumeWithException(IOException(tr("ما لقيت شي بالصورة", "No subject found")))
-                }
-                .addOnFailureListener { cont.resumeWithException(it) }
-        }
 }
 
 private fun bgFriendlyError(t: Throwable): String = when (t) {
@@ -311,7 +306,7 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
             st.busy = true
             st.error = null
             st.savedMsg = null
-            val r = runCatching { BgSegmenter.run(ctx, img.uri) }
+            val r = withContext(Dispatchers.IO) { runCatching { BgSegmenter.run(ctx, img.uri) } }
             st.busy = false
             r.onSuccess {
                 st.resultBytes = it.bytes

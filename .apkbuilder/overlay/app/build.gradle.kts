@@ -33,6 +33,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            proguardFiles("proguard-rules.pro")
             signingConfig = signingConfigs.getByName("fixed")
         }
     }
