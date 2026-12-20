@@ -31,6 +31,8 @@ android {
 
     buildTypes {
         debug {
+            // لو البناء ينضغط بـ R8 (التطبيق عندك كان مضغوط) تنطبق قواعد الحماية حتى بنسخة debug
+            proguardFiles("proguard-rules.pro")
             signingConfig = signingConfigs.getByName("fixed")
         }
         release {
@@ -70,8 +72,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
-    // التحديث التلقائي بالخلفية (يتحقق وينزّل التحديث كل 6 ساعات)
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Liquid Glass الحقيقية (نفس نسخة الـ catalog)
     // إزالة الخلفية على الجهاز (ML Kit Subject Segmentation)

@@ -6,3 +6,10 @@
 
 # Kotlin coroutines
 -dontwarn kotlinx.coroutines.**
+
+# أسماء كلاسات التطبيق وأرقام الأسطر تبقى مقروءة بتقارير الكراش (CrashLogger)
+-keepattributes SourceFile,LineNumberTable
+-keepnames class com.xezn.imageresizer.**
+
+# خدمة التحديث بالخلفية
+-keep class com.xezn.imageresizer.UpdateJobService { *; }

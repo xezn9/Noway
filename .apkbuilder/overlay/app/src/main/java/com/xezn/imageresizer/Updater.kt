@@ -1,5 +1,10 @@
 package com.xezn.imageresizer
 
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -12,13 +17,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +33,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 /*
  * نظام التحديث عن طريق GitHub Releases (ريبو xezn9/flutter-):
@@ -47,7 +44,7 @@ import java.util.concurrent.TimeUnit
  *  - التطبيق يقرأ Releases من GitHub API ويختار أعلى إصدار، ويقارنه مع versionName الحالي. إذا أكبر = فيه تحديث.
  *
  *  تحديث يدوي : المستخدم يضغط فيتحقق التطبيق، ويعرض له الإصدار الجديد، والمستخدم هو اللي يضغط تنزيل ثم تثبيت.
- *  تحديث تلقائي: العمل يتم لحاله (عند فتح التطبيق + كل 6 ساعات بالخلفية عن طريق WorkManager): يتحقق وينزّل
+ *  تحديث تلقائي: العمل يتم لحاله (عند فتح التطبيق + كل 6 ساعات بالخلفية عن طريق JobScheduler حق النظام): يتحقق وينزّل
  *               الـ APK ويخزنه، وأول ما يدخل المستخدم التطبيق تطلع له نافذة "التحديث جاهز" وما عليه إلا يضغط تثبيت.
  *
  *  الـ APK يتخزن في filesDir/updates ويتأكد التطبيق منه (نفس الحزمة + versionCode أعلى) قبل ما يعرضه للتثبيت.
@@ -63,7 +60,7 @@ object UpdateConfig {
 
     /** الـ Release يُحسب تحديث لهذا التطبيق إذا الـ tag أو العنوان أو اسم الـ APK فيه هذي الكلمة (بدون فراغات وشرطات) */
     const val KEYWORD = "imageresizer"
-    const val WORK_NAME = "auto_update"
+    const val JOB_ID = 7301
 }
 
 data class UpdateInfo(
@@ -189,11 +186,7 @@ object UpdateManager {
     /** عند فتح التطبيق: تنظيف، فحص إذا فيه تحديث منزّل، وتشغيل/إيقاف العمل بالخلفية حسب الوضع */
     fun onAppStart(ctx: Context, auto: Boolean) {
         val app = ctx.applicationContext
-        try {
-            applyMode(app, auto)
-        } catch (t: Throwable) {
-            CrashLogger.log(app, "UpdateManager.applyMode", t)
-        }
+        applyMode(app, auto)
         // كل شي بالخلفية (قراءة الـ APK المنزّل تاخذ شوية وقت)، وما نعطّل فتح التطبيق
         job = scope.launch {
             mutex.withLock {
@@ -206,16 +199,24 @@ object UpdateManager {
         }
     }
 
-    /** تشغيل التحديث التلقائي بالخلفية (كل 6 ساعات) أو إيقافه */
+    /** تشغيل التحديث التلقائي بالخلفية (كل 6 ساعات، يحتاج نت) أو إيقافه. JobScheduler حق النظام بدون مكتبات */
     fun applyMode(ctx: Context, auto: Boolean) {
-        val wm = WorkManager.getInstance(ctx.applicationContext)
-        if (auto) {
-            val req = PeriodicWorkRequestBuilder<UpdateWorker>(6, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build()
-            wm.enqueueUniquePeriodicWork(UpdateConfig.WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
-        } else {
-            wm.cancelUniqueWork(UpdateConfig.WORK_NAME)
+        try {
+            val js = ctx.getSystemService(JobScheduler::class.java) ?: return
+            if (auto) {
+                if (js.getPendingJob(UpdateConfig.JOB_ID) != null) return
+                val info = JobInfo.Builder(UpdateConfig.JOB_ID, ComponentName(ctx, UpdateJobService::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(6L * 60L * 60L * 1000L)
+                    .setPersisted(true)
+                    .build()
+                js.schedule(info)
+            } else {
+                js.cancel(UpdateConfig.JOB_ID)
+            }
+        } catch (t: Throwable) {
+            // فشل الجدولة ما يكرّش التطبيق: يتسجل بالتقرير، والتحقق عند فتح التطبيق يبقى شغال
+            CrashLogger.log(ctx, "UpdateManager.applyMode", t)
         }
     }
 
@@ -466,9 +467,26 @@ object UpdateManager {
 }
 
 /** يشتغل بالخلفية كل 6 ساعات لما يكون الوضع "تحديث تلقائي": يتحقق وينزّل التحديث ويخليه جاهز للتثبيت */
-class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
-        UpdateManager.runAuto(applicationContext)
-        return Result.success()
+class UpdateJobService : JobService() {
+    private var work: Job? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val app = applicationContext
+        work = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                UpdateManager.runAuto(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                CrashLogger.log(app, "UpdateJobService", t)
+            }
+            jobFinished(params, false)
+        }
+        return true   // الشغل مستمر بالخلفية
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        work?.cancel()
+        return true   // النظام يعيد جدولته
     }
 }
