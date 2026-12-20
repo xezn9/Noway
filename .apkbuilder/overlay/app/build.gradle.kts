@@ -14,11 +14,6 @@ android {
         // كل بناء ياخذ versionCode أعلى من اللي قبله (دقائق منذ 1970)، فالتحديث ينزل فوق القديم دايماً
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "dev"}"
-
-        // مكتبة ONNX Runtime ثقيلة لكل معمارية: نحذف x86 (32-بت) اللي ما يشتغل عليها تطبيق بـ minSdk 31 فعلياً
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
     }
 
     // توقيع ثابت: نفس الملف imageresizer-release.jks لكل بناء (debug و release)،
@@ -77,11 +72,10 @@ dependencies {
     // Liquid Glass الحقيقية (نفس نسخة الـ catalog)
     // إزالة الخلفية على الجهاز (ML Kit Subject Segmentation)
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
-    // أنظمة التحقق: رأي ثاني للأشخاص (Selfie) + كشف الوجه للتحقق من الشعر
-    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    // تحديد الشخص بدقة: وجه (لتحديد منطقة الشعر) + خريطة "شخص" + تسمية الأغراض (كرسي/سيارة/سماء...)
     implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
-    // محرك ISNet عالي الدقة (النموذج ينزّل من داخل التطبيق عند الطلب)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("com.google.mlkit:image-labeling:17.0.9")
 
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")

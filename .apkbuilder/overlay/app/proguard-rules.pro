@@ -6,7 +6,3 @@
 
 # Kotlin coroutines
 -dontwarn kotlinx.coroutines.**
-
-# ONNX Runtime (محرك ISNet) — يستعمل JNI فلازم نحمي الأسماء
--keep class ai.onnxruntime.** { *; }
--dontwarn ai.onnxruntime.**
