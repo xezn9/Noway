@@ -183,7 +183,7 @@ fun App(settings: SettingsStore) {
             // خيار "إخفاء التسمية أثناء التصغير": أسماء التبويبات تخفت وتنطوي لما الشريط يكون مصغّر
             val labelVisibility = animateFloatAsState(
                 targetValue = if (barShrink.compact && settings.barShrinkEnabled && settings.barHideLabels) 0f else 1f,
-                animationSpec = tween(220),
+                animationSpec = tween(BarShrink.LabelFadeMs),
                 label = "barLabelVisibility"
             )
             // تبديل التبويب = صفحة جديدة من فوق، فالشريط يرجع طبيعي

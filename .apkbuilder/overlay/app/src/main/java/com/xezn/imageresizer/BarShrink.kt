@@ -61,6 +61,9 @@ object BarShrink {
     /** حجم الشريط وهو مصغّر (1 = الحجم الطبيعي) */
     const val Scale = 0.90f
 
+    /** مدة اختفاء/رجوع أسماء التبويبات (ملي ثانية) للشريط الحقيقي وللعرض التوضيحي */
+    const val LabelFadeMs = 480
+
     /** نفس الزنبرك للشريط الحقيقي وللعرض التوضيحي */
     fun spec(): AnimationSpec<Float> = spring(dampingRatio = 0.72f, stiffness = 420f)
 }
@@ -121,7 +124,7 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier, hideLabels: Boolean 
     // نفس حركة إخفاء التسمية بالشريط الحقيقي
     val labelVisibility = animateFloatAsState(
         targetValue = if (compact && hideLabels) 0f else 1f,
-        animationSpec = tween(220),
+        animationSpec = tween(BarShrink.LabelFadeMs),
         label = "demoLabelVisibility"
     )
 
