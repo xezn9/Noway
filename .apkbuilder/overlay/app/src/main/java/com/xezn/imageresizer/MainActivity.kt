@@ -154,7 +154,7 @@ fun App(settings: SettingsStore) {
                 listOf(
                     GlasmioTabItem(0, tr("الأبعاد", "Dimensions"), SfSymbol.Resize),
                     GlasmioTabItem(1, tr("الحجم", "Size"), SfSymbol.Document),
-                    GlasmioTabItem(2, tr("الصيغة", "Format"), SfSymbol.DocRichtext),
+                    GlasmioTabItem(2, tr("تعديل", "Edit"), SfSymbol.DocRichtext),
                     GlasmioTabItem(3, tr("الإعدادات", "Settings"), SfSymbol.SliderHorizontal3)
                 )
             }
@@ -262,7 +262,7 @@ fun App(settings: SettingsStore) {
                         when (index) {
                             0 -> ResizeScreen(uiForContent, settings, revealBase)
                             1 -> SizeScreen(uiForContent, settings, revealBase)
-                            2 -> FormatScreen(uiForContent, settings, revealBase)
+                            2 -> EditScreen(uiForContent, settings, revealBase)
                             else -> SettingsScreen(uiForContent, settings, revealBase)
                         }
                     }

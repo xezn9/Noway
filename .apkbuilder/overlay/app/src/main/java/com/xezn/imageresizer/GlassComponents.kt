@@ -88,6 +88,28 @@ fun GlassButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    GlassButtonContent(ui = ui, modifier = modifier, tint = tint, enabled = enabled, onClick = onClick) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 18.dp)
+        )
+    }
+}
+
+/** نفس [GlassButton] بس المحتوى مخصص (مثلاً نص متحرك). */
+@Composable
+fun GlassButtonContent(
+    ui: UiCtx,
+    modifier: Modifier = Modifier,
+    tint: Color = ui.accent,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
     val glass = LocalGlass.current
     // اللون القديم كان tint شفاف فوق الخلفية، فنحسب نفس الناتج ونعطيه للزجاج
     val color = tint.copy(alpha = (0.75f * glass.tintScale).coerceIn(0.12f, 1f))
@@ -114,14 +136,7 @@ fun GlassButton(
                     refractionAmount = 24.dp * glass.lensScale,
                     onClick = onClick,
                 ) {
-                    Text(
-                        text = text,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
+                    content()
                 }
             }
         }

@@ -196,7 +196,7 @@ fun BarShrinkDemo(ui: UiCtx, modifier: Modifier = Modifier, hideLabels: Boolean 
                 listOf(
                     GlasmioTabItem(0, tr("الأبعاد", "Dimensions"), SfSymbol.Resize),
                     GlasmioTabItem(1, tr("الحجم", "Size"), SfSymbol.Document),
-                    GlasmioTabItem(2, tr("الصيغة", "Format"), SfSymbol.DocRichtext),
+                    GlasmioTabItem(2, tr("تعديل", "Edit"), SfSymbol.DocRichtext),
                     GlasmioTabItem(3, tr("الإعدادات", "Settings"), SfSymbol.SliderHorizontal3)
                 )
             }

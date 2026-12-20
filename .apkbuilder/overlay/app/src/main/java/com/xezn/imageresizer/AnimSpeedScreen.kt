@@ -319,8 +319,8 @@ private fun AnimSpeedContent(ui: UiCtx, settings: SettingsStore, state: AnimSpee
             ui,
             tr("التنقل بين التبويبات", "Tab transition"),
             tr(
-                "الأبعاد، الحجم، الصيغة، الإعدادات. اضغط على الجهاز لاختيار الأسلوب.",
-                "Dimensions, Size, Format, Settings. Tap a phone to choose the style."
+                "الأبعاد، الحجم، تعديل، الإعدادات. اضغط على الجهاز لاختيار الأسلوب.",
+                "Dimensions, Size, Edit, Settings. Tap a phone to choose the style."
             ),
             Modifier.stagger(5)
         )
