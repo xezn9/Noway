@@ -159,7 +159,8 @@ object MatteModels {
 }
 
 /** القناع الناتج بنفس أبعاد الصورة (0 = خلفية، 1 = شخص) */
-class Matte(val alpha: FloatBuffer, val engine: String)
+/** trusted = صورة معتمة والنموذجين متفقين، فما نخلي ML Kit يلغي النتيجة */
+class Matte(val alpha: FloatBuffer, val engine: String, val trusted: Boolean)
 
 object MatteEngine {
     private const val SIZE = 512
@@ -173,7 +174,7 @@ object MatteEngine {
         val scale = SIZE.toFloat() / max(src.width, src.height)
         val w = (src.width * scale).roundToInt().coerceIn(1, SIZE)
         val h = (src.height * scale).roundToInt().coerceIn(1, SIZE)
-        val input = toInput(src, w, h)
+        val (input, dark) = toInput(src, w, h)
 
         val mod = infer(ctx, MatteModels.MODNET, input)?.takeIf { usable(it, w, h) }
         val pp = if (enoughMemory(ctx)) {
@@ -182,8 +183,13 @@ object MatteEngine {
 
         val mask: FloatArray
         val engine: String
+        var trusted = false
+        val both = if (pp != null && mod != null) agreement(FloatBuffer.wrap(pp), FloatBuffer.wrap(mod)) else 0f
         when {
+            // بالعتمة: إذا اختلفوا كثير نعتمد MODNet (هو اللي انقاس على الإضاءة الضعيفة)
+            dark && pp != null && mod != null && both < 0.75f -> { mask = mod; engine = "MODNet" }
             pp != null && mod != null -> {
+                trusted = dark
                 keepNear(pp, mod, w, h)
                 mask = pp
                 engine = "PP-Matting + MODNet"
@@ -192,11 +198,41 @@ object MatteEngine {
             mod != null -> { mask = mod; engine = "MODNet" }
             else -> return null
         }
-        return Matte(upscale(mask, w, h, src.width, src.height), engine)
+        return Matte(resizeMask(FloatBuffer.wrap(mask), w, h, SIZE, src.width, src.height), engine, trusted)
     }
 
     /** الصورة داخل مربع 512 بدون تشويه النسب، والقيم من -1 إلى 1 (الفراغ = 0) */
-    private fun toInput(src: Bitmap, w: Int, h: Int): FloatBuffer {
+    private fun toInput(src: Bitmap, w: Int, h: Int): Pair<FloatBuffer, Boolean> {
+        val px = pixelsAt(src, w, h)
+        val dark = LowLight.isDark(px)
+        if (dark) LowLight.enhance(px, w, h)
+
+        val plane = SIZE * SIZE
+        val buf = ByteBuffer.allocateDirect(3 * plane * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val c = px[y * w + x]
+                val i = y * SIZE + x
+                buf.put(i, (((c shr 16) and 0xFF) - 127.5f) / 127.5f)
+                buf.put(plane + i, (((c shr 8) and 0xFF) - 127.5f) / 127.5f)
+                buf.put(2 * plane + i, ((c and 0xFF) - 127.5f) / 127.5f)
+            }
+        }
+        return buf to dark
+    }
+
+    /** نسخة مضوّية (أقصى ضلع 1024) لـ ML Kit، أو null إذا الصورة مو معتمة */
+    fun brighten(src: Bitmap): Bitmap? {
+        val scale = min(1f, 1024f / max(src.width, src.height))
+        val w = max(1, (src.width * scale).roundToInt())
+        val h = max(1, (src.height * scale).roundToInt())
+        val px = pixelsAt(src, w, h)
+        if (!LowLight.isDark(px)) return null
+        LowLight.enhance(px, w, h)
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun pixelsAt(src: Bitmap, w: Int, h: Int): IntArray {
         var bmp = src
         // تصغير على مراحل حتى ما تتكسر الحواف
         while (bmp.width >= w * 2 && bmp.height >= h * 2) {
@@ -210,18 +246,7 @@ object MatteEngine {
         if (small !== bmp && small !== src) small.recycle()
         if (bmp !== src) bmp.recycle()
 
-        val plane = SIZE * SIZE
-        val buf = ByteBuffer.allocateDirect(3 * plane * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                val c = px[y * w + x]
-                val i = y * SIZE + x
-                buf.put(i, (((c shr 16) and 0xFF) - 127.5f) / 127.5f)
-                buf.put(plane + i, (((c shr 8) and 0xFF) - 127.5f) / 127.5f)
-                buf.put(2 * plane + i, ((c and 0xFF) - 127.5f) / 127.5f)
-            }
-        }
-        return buf
+        return px
     }
 
     private fun infer(ctx: Context, spec: MatteModels.Spec, input: FloatBuffer): FloatArray? {
@@ -285,8 +310,8 @@ object MatteEngine {
         }
     }
 
-    /** تكبير القناع (bilinear) لأبعاد الصورة الأصلية */
-    private fun upscale(mask: FloatArray, w: Int, h: Int, outW: Int, outH: Int): FloatBuffer {
+    /** تغيير أبعاد القناع (bilinear). w×h هو الجزء المستخدم، و stride عرض الصف بالمصفوفة */
+    fun resizeMask(mask: FloatBuffer, w: Int, h: Int, stride: Int, outW: Int, outH: Int): FloatBuffer {
         val out = FloatArray(outW * outH)
         val sx = w.toFloat() / outW
         val sy = h.toFloat() / outH
@@ -300,8 +325,8 @@ object MatteEngine {
                 val x0 = fx.toInt()
                 val x1 = min(x0 + 1, w - 1)
                 val dx = fx - x0
-                val top = mask[y0 * SIZE + x0] * (1 - dx) + mask[y0 * SIZE + x1] * dx
-                val bottom = mask[y1 * SIZE + x0] * (1 - dx) + mask[y1 * SIZE + x1] * dx
+                val top = mask.get(y0 * stride + x0) * (1 - dx) + mask.get(y0 * stride + x1) * dx
+                val bottom = mask.get(y1 * stride + x0) * (1 - dx) + mask.get(y1 * stride + x1) * dx
                 out[y * outW + x] = (top * (1 - dy) + bottom * dy).coerceIn(0f, 1f)
             }
         }

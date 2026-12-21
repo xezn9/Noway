@@ -173,6 +173,14 @@ private object BgSegmenter {
             return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start, engine)
         }
 
+        // بالعتمة ML Kit هم يشوف نسخة مضوّية
+        val bright = runCatching { MatteEngine.brighten(src) }.getOrNull()
+        fun subjectMask(attempts: Int): FloatBuffer {
+            if (bright == null) return mlKitMask(src, attempts)
+            val m = mlKitMask(bright, attempts)
+            return MatteEngine.resizeMask(m, bright.width, bright.height, bright.width, src.width, src.height)
+        }
+
         // 1) PP-Matting + MODNet
         val matte = try {
             MatteEngine.run(ctx, src)
@@ -181,7 +189,7 @@ private object BgSegmenter {
         }
         if (matte != null) {
             // النماذج مدربة على الأشخاص: إذا ML Kit شايف شي مختلف كلياً (منتج، حيوان...) ناخذ رأيه
-            val check = runCatching { mlKitMask(src, 1) }.getOrNull()
+            val check = if (matte.trusted) null else runCatching { subjectMask(1) }.getOrNull()
             return if (check == null || MatteEngine.agreement(matte.alpha, check) >= 0.6f) {
                 done(matte.alpha, true, matte.engine)
             } else {
@@ -190,7 +198,7 @@ private object BgSegmenter {
         }
 
         // 2) الاحتياطي: ML Kit
-        return done(mlKitMask(src, 16), false, "ML Kit")
+        return done(subjectMask(16), false, "ML Kit")
     }
 
     private fun mlKitMask(src: Bitmap, attempts: Int): FloatBuffer {
