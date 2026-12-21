@@ -140,6 +140,8 @@ private class BgState {
     var image by mutableStateOf<LoadedImage?>(null)
     var result by mutableStateOf<Bitmap?>(null)
     var resultBytes by mutableStateOf<ByteArray?>(null)
+    var cutBase by mutableStateOf<Bitmap?>(null)            // القص النظيف (بدون تعديلات المحرر)، أساس المحرر
+    var editor by mutableStateOf<EditorState?>(null)       // آخر حالة للمحرر
     var loading by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var saving by mutableStateOf(false)
@@ -482,6 +484,8 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 st.image = loaded
                 st.result = null
                 st.resultBytes = null
+                st.cutBase = null
+                st.editor = null
                 st.error = null
                 st.savedMsg = null
                 st.wipe = 0.5f
@@ -516,6 +520,8 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 st.engine = it.engine
                 st.resultBytes = it.bytes
                 st.tookMs = it.ms
+                st.cutBase = it.bitmap
+                st.editor = null
                 st.result = it.bitmap
             }.onFailure {
                 st.error = bgFriendlyError(it)
@@ -550,7 +556,9 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
     var editing by remember { mutableStateOf(false) }
     if (editing && img != null && result != null) {
-        BgEditDialog(img.uri, result, ui.accent, onCancel = { editing = false }) { bmp, bytes ->
+        BgEditDialog(img.uri, st.cutBase ?: result, ui.accent, onCancel = { editing = false }) { bmp, bytes ->
+            st.cutBase = bmp
+            st.editor = null
             st.result = bmp
             st.resultBytes = bytes
             st.savedMsg = null
@@ -560,16 +568,14 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
     var studio by remember { mutableStateOf(false) }
     if (studio && img != null && result != null) {
-        CutoutEditor(ui, img.uri, result, onClose = { studio = false }) { bytes ->
-            scope.launch {
-                val res = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val base = img.name.substringBeforeLast('.') + "-edit"
-                        ImageUtils.saveStream(ctx, base, settings.exportPrefs(), bytes.size.toLong(), "PNG") { it.write(bytes) }
-                    }.getOrElse { SaveResult(false, tr("فشل الحفظ: ${it.message}", "Save failed: ${it.message}")) }
-                }
-                bgToast(ctx, res.message)
-            }
+        // "حفظ" بالمحرر يطبّق التعديلات على الصورة داخل التطبيق (مو تخزين بالجهاز). التصدير يكون من زر "حفظ PNG".
+        CutoutEditor(ui, img.uri, st.cutBase ?: result, st.editor, onClose = { studio = false }) { bytes, bmp, state ->
+            st.editor = state
+            st.resultBytes = bytes
+            st.result = bmp
+            st.swatch = 0
+            st.savedMsg = null
+            studio = false
         }
     }
 

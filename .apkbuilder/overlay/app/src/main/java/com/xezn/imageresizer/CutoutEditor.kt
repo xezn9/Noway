@@ -41,7 +41,15 @@ import com.kyant.backdrop.catalog.components.LiquidSlider
 import io.github.neoruaa.glasmio.icons.SfIcon
 import android.graphics.Color as AC
 
-private data class Fx(val v: List<Float> = List(8) { 0f }, val filter: Int = 0, val from: Int? = null, val to: Int? = null)
+internal data class Fx(val v: List<Float> = List(8) { 0f }, val filter: Int = 0, val from: Int? = null, val to: Int? = null)
+/** حالة المحرر (الخلفية والفلاتر والمنزلقات) حتى ترجع نفسها لما يفتح المستخدم المحرر مرة ثانية. */
+class EditorState internal constructor(
+    internal val mode: Int,
+    internal val color: Int,
+    internal val fx: Fx,
+    internal val picked: Bitmap?
+)
+
 // التشبع، التباين، السطوع، أحمر، أزرق
 private val FILTERS = listOf(
     "أصلي" to floatArrayOf(0f,0f,0f,0f,0f), "أبيض وأسود" to floatArrayOf(-1f,0f,0f,0f,0f),
@@ -50,7 +58,15 @@ private val FILTERS = listOf(
     "سيبيا" to floatArrayOf(-1f,0f,0f,38f,-30f), "نوار" to floatArrayOf(-1f,.45f,-10f,0f,0f),
 )
 private val SLIDERS = listOf("التعرض", "إضاءة ساطعة", "الظل", "السطوع", "التباين", "التشبع", "الحيوية", "الحدة")
+private val SLIDERS_EN = listOf("Exposure", "Highlights", "Shadows", "Brightness", "Contrast", "Saturation", "Vibrance", "Sharpness")
+private val FILTERS_EN = listOf("Original", "B&W", "Warm", "Cool", "Vivid", "Faded", "Sepia", "Noir")
 private val TOOLS = listOf("الخلفية", "الفلاتر") + SLIDERS + "استبدال اللون"
+private val TOOLS_EN = listOf("Background", "Filters") + SLIDERS_EN + "Replace color"
+
+// القوائم تُترجم وقت العرض (مو وقت التحميل) حتى تتبع لغة التطبيق الحالية
+private fun filterName(i: Int) = tr(FILTERS[i].first, FILTERS_EN[i])
+private fun sliderName(i: Int) = tr(SLIDERS[i], SLIDERS_EN[i])
+private fun toolName(i: Int) = tr(TOOLS[i], TOOLS_EN[i])
 
 private fun process(src: Bitmap, fx: Fx): Bitmap {
     val w = src.width; val h = src.height
@@ -192,7 +208,11 @@ private fun Swatches(ui: UiCtx, colors: List<Int>, selected: Int?, onPick: (Int)
     }
 
 @Composable
-fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray) -> Unit) {
+fun CutoutEditor(
+    ui: UiCtx, uri: Uri, cut: Bitmap, initial: EditorState? = null, onClose: () -> Unit,
+    /** يُستدعى بعد "حفظ": الصورة المعدّلة (PNG + Bitmap) وحالة المحرر. ما يتخزن شي بالجهاز، التطبيق يتسلّم التعديلات. */
+    onSave: (ByteArray, Bitmap, EditorState) -> Unit
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val small = remember(cut) {
@@ -200,10 +220,10 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
         Bitmap.createScaledBitmap(cut, (cut.width * s).toInt().coerceAtLeast(1), (cut.height * s).toInt().coerceAtLeast(1), true)
     }
     var original by remember { mutableStateOf<Bitmap?>(null) }
-    var picked by remember { mutableStateOf<Bitmap?>(null) }
-    var mode by remember { mutableIntStateOf(0) }
-    var color by remember { mutableIntStateOf(AC.WHITE) }
-    var fx by remember { mutableStateOf(Fx()) }
+    var picked by remember { mutableStateOf(initial?.picked) }
+    var mode by remember { mutableIntStateOf(initial?.mode ?: 0) }
+    var color by remember { mutableIntStateOf(initial?.color ?: AC.WHITE) }
+    var fx by remember { mutableStateOf(initial?.fx ?: Fx()) }
     var tool by remember { mutableIntStateOf(0) }
     var pointer by remember { mutableStateOf<Offset?>(null) }
     var box by remember { mutableStateOf(IntSize.Zero) }
@@ -245,21 +265,21 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
         Column(Modifier.fillMaxSize().background(if (ui.dark) Color.Black else Color(0xFFF2F2F7)).systemBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).studioGlass(ui, CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                    SfIcon("xmark", contentDescription = "إغلاق", tint = ui.text, size = 18.dp)
+                    SfIcon("xmark", contentDescription = tr("إغلاق", "Close"), tint = ui.text, size = 18.dp)
                 }
-                BasicText("المحرر", Modifier.weight(1f), style = TextStyle(ui.text, 20.sp, FontWeight.Bold, textAlign = TextAlign.Center))
-                Chip(ui, if (busy) "جارٍ الحفظ…" else "حفظ", true, ui.accent) {
+                BasicText(tr("المحرر", "Editor"), Modifier.weight(1f), style = TextStyle(ui.text, 20.sp, FontWeight.Bold, textAlign = TextAlign.Center))
+                Chip(ui, if (busy) tr("جارٍ الحفظ…", "Saving…") else tr("حفظ", "Save"), true, ui.accent) {
                     if (!busy) scope.launch {
                         busy = true
-                        val bytes = withContext(Dispatchers.Default) {
+                        val out = withContext(Dispatchers.Default) {
                             runCatching {
                                 val full = process(compose(cut, mode, color, bg, cut.width, cut.height), fx)
-                                ByteArrayOutputStream().also { full.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                                ByteArrayOutputStream().also { full.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() to full
                             }.getOrNull()
                         }
                         busy = false
-                        if (bytes != null) onSave(bytes)
-                        else android.widget.Toast.makeText(ctx, "تعذر الحفظ", android.widget.Toast.LENGTH_SHORT).show()
+                        if (out != null) onSave(out.first, out.second, EditorState(mode, color, fx, picked))
+                        else android.widget.Toast.makeText(ctx, tr("تعذر الحفظ", "Couldn't save"), android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -281,10 +301,10 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                 when {
                     tool == 0 -> {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Chip(ui, "شفاف", mode == 0) { mode = 0 }
-                            Chip(ui, "الأصلية", mode == 1) { mode = 1 }
-                            Chip(ui, "لون", mode == 2) { mode = 2 }
-                            Chip(ui, "صورة", mode == 3) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            Chip(ui, tr("شفاف", "Transparent"), mode == 0) { mode = 0 }
+                            Chip(ui, tr("الأصلية", "Original"), mode == 1) { mode = 1 }
+                            Chip(ui, tr("لون", "Color"), mode == 2) { mode = 2 }
+                            Chip(ui, tr("صورة", "Photo"), mode == 3) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         }
                         if (mode == 2) Spectrum(ui, color) { color = it }
                     }
@@ -294,9 +314,9 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                             Column(Modifier.clickable { fx = fx.copy(filter = i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.size(72.dp, 88.dp).clip(RoundedCornerShape(16.dp)).background(ui.text.copy(alpha = .08f))
                                     .border(2.5.dp, if (on) ui.text else Color.Transparent, RoundedCornerShape(16.dp))) {
-                                    thumbs.getOrNull(i)?.let { Image(it, f.first, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                    thumbs.getOrNull(i)?.let { Image(it, filterName(i), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                                 }
-                                BasicText(f.first, Modifier.padding(top = 6.dp), style = TextStyle(if (on) ui.text else ui.subText, 12.sp))
+                                BasicText(filterName(i), Modifier.padding(top = 6.dp), style = TextStyle(if (on) ui.text else ui.subText, 12.sp))
                             }
                         }
                     }
@@ -304,15 +324,15 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                         val found = remember(base) { imageColors(base) }
                         val from = fx.from
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            BasicText("اللون القديم", Modifier.weight(1f), style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
-                            BasicText("إلغاء الاستبدال", Modifier.clip(RoundedCornerShape(50))
+                            BasicText(tr("اللون القديم", "Old color"), Modifier.weight(1f), style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
+                            BasicText(tr("إلغاء الاستبدال", "Cancel replace"), Modifier.clip(RoundedCornerShape(50))
                                 .clickable { fx = fx.copy(from = null, to = null); pointer = null }.padding(horizontal = 8.dp, vertical = 4.dp),
                                 style = TextStyle(ui.accent, 13.sp))
                         }
                         Swatches(ui, if (from == null || from in found) found else listOf(from) + found, from) {
                             pointer = null; fx = fx.copy(from = it)
                         }
-                        BasicText("اللون الجديد", style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
+                        BasicText(tr("اللون الجديد", "New color"), style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
                         Swatches(ui, NEW_COLORS, fx.to) { fx = fx.copy(to = it) }
                         Spectrum(ui, fx.to) { fx = fx.copy(to = it) }
                     }
@@ -320,8 +340,8 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                         val i = tool - 2
                         fun set(n: Float) { fx = fx.copy(v = fx.v.toMutableList().also { it[i] = n }) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            BasicText("${SLIDERS[i]}  ${(fx.v[i] * 100).toInt()}", Modifier.weight(1f), style = TextStyle(ui.text, 15.sp, FontWeight.SemiBold))
-                            Chip(ui, "تصفير", false) { set(0f) }
+                            BasicText("${sliderName(i)}  ${(fx.v[i] * 100).toInt()}", Modifier.weight(1f), style = TextStyle(ui.text, 15.sp, FontWeight.SemiBold))
+                            Chip(ui, tr("تصفير", "Reset"), false) { set(0f) }
                         }
                         LiquidSlider(
                             value = { fx.v[i] * 100f }, onValueChange = { set(it / 100f) },
@@ -337,7 +357,7 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                     Column(Modifier.width(74.dp).clip(CircleShape).background(if (on) ui.text.copy(alpha = .13f) else Color.Transparent)
                         .clickable { tool = i }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SfIcon(ICONS[i], contentDescription = null, tint = if (on) ui.text else ui.subText, size = 22.dp)
-                        BasicText(t, Modifier.padding(top = 4.dp), maxLines = 1, style = TextStyle(if (on) ui.text else ui.subText, 10.sp, FontWeight.SemiBold))
+                        BasicText(toolName(i), Modifier.padding(top = 4.dp), maxLines = 1, style = TextStyle(if (on) ui.text else ui.subText, 10.sp, FontWeight.SemiBold))
                     }
                 }
             }
