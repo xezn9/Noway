@@ -556,107 +556,52 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(scroll)
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-            .navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 130.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Box(Modifier.fillMaxWidth().bgRise(c)) { BgTopStrip(ui, settings, st) }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B1740), Ink, Ink)))) {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(scroll)
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 130.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(tr("استوديو القص", "Cutout studio"), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.bgRise(c))
+            Box(
+                Modifier.fillMaxWidth().bgRise(c, 40.dp).clip(RoundedCornerShape(40.dp)).background(Glass)
+                    .border(1.5.dp, Brush.linearGradient(listOf(ui.accent, Color(0xFF8B5CF6), Mint)), RoundedCornerShape(40.dp))
+                    .padding(8.dp)
+            ) { BgStage(ui, st, busySec) { openPicker() } }
 
-        Box(Modifier.fillMaxWidth().bgRise(c, 40.dp)) {
-            BgStage(ui, st, busySec) { openPicker() }
-        }
-
-        // ألوان الخلفية (للمعاينة والحفظ)
-        if (result != null) {
-            Column(Modifier.fillMaxWidth().bgRise(c), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    tr("لون الخلفية للمعاينة والحفظ", "Backdrop colour for preview and save"),
-                    color = ui.subText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                BgSwatchRow(ui, st.swatch) { st.swatch = it }
-            }
-        }
-
-        // معلومات + أخطاء
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (img != null) {
-                Text(
-                    tr("الأصلية: ${img.origW} × ${img.origH}", "Original: ${img.origW} × ${img.origH}"),
-                    color = ui.subText, fontSize = 13.sp
-                )
-            }
             if (result != null) {
-                val bytes = st.resultBytes?.size?.toLong() ?: 0L
-                val secs = String.format(java.util.Locale.US, "%.1f", st.tookMs / 1000.0)
-                Text(
-                    tr(
-                        "النتيجة: PNG شفاف • \u2066${formatBytes(bytes)}\u2069 • \u2066$secs\u2069 ث • \u2066${st.engine}\u2069",
-                        "Result: transparent PNG • ${formatBytes(bytes)} • ${secs}s • ${st.engine}"
-                    ),
-                    color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
-                )
+                Box(Modifier.clip(RoundedCornerShape(30.dp)).background(Glass).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    BgSwatchRow(ui, st.swatch) { st.swatch = it }
+                }
+            }
+
+            Row(
+                Modifier.bgRise(c).clip(RoundedCornerShape(50.dp)).background(Glass).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                when {
+                    img == null -> StudioButton(StudioIcons.Photo, tr("اختيار صورة", "Choose photo"), ui.accent, 72.dp, busy = st.loading) { openPicker() }
+                    result == null -> {
+                        StudioButton(StudioIcons.Photo, tr("تغيير", "Change"), enabled = !st.busy) { openPicker() }
+                        StudioButton(StudioIcons.Cut, tr("إزالة الخلفية", "Remove background"), ui.accent, 72.dp, busy = st.busy || st.loading) { runRemove() }
+                    }
+                    else -> {
+                        StudioButton(StudioIcons.Photo, tr("صورة أخرى", "Another"), enabled = !st.saving) { openPicker() }
+                        StudioButton(StudioIcons.Brush, tr("تحرير", "Edit"), Color(0xFF8B5CF6), 72.dp) { editing = true }
+                        StudioButton(StudioIcons.Save, tr("حفظ PNG", "Save PNG"), Mint, busy = st.saving, tint = Ink) { save() }
+                    }
+                }
+            }
+
+            if (img != null) {
+                val detail = if (result == null) "\u2066${img.origW} × ${img.origH}\u2069"
+                else "\u2066${img.origW} × ${img.origH}  •  ${formatBytes(st.resultBytes?.size?.toLong() ?: 0L)}  •  ${st.engine}\u2069"
+                Text(detail, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
             }
             st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
             st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
-        }
-
-        // الأزرار
-        Box(Modifier.fillMaxWidth().bgRise(c)) {
-            when {
-                img == null -> GlassButton(
-                    text = if (st.loading) tr("جارٍ التحميل...", "Loading...") else tr("اختيار صورة", "Choose photo"),
-                    ui = ui,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !st.loading
-                ) { openPicker() }
-
-                result == null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton(
-                        text = if (st.busy) tr("جارٍ المعالجة...", "Processing...") else tr("إزالة الخلفية", "Remove background"),
-                        ui = ui,
-                        modifier = Modifier.weight(2f),
-                        enabled = !st.busy && !st.loading
-                    ) { runRemove() }
-                    GlassButton(
-                        text = tr("تغيير", "Change"),
-                        ui = ui,
-                        modifier = Modifier.weight(1f),
-                        tint = BgGray,
-                        enabled = !st.busy && !st.loading
-                    ) { openPicker() }
-                }
-
-                else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                  GlassButton(
-                      text = tr("تحرير", "Edit"),
-                      ui = ui,
-                      modifier = Modifier.fillMaxWidth(),
-                      enabled = !st.saving
-                  ) { editing = true }
-                  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton(
-                        text = if (st.saving) tr("جارٍ الحفظ...", "Saving...") else tr("حفظ PNG", "Save PNG"),
-                        ui = ui,
-                        modifier = Modifier.weight(2f),
-                        tint = BgGreen,
-                        enabled = !st.saving
-                    ) { save() }
-                    GlassButton(
-                        text = tr("صورة أخرى", "Another"),
-                        ui = ui,
-                        modifier = Modifier.weight(1f),
-                        tint = BgGray,
-                        enabled = !st.saving
-                    ) { openPicker() }
-                  }
-                }
-            }
         }
     }
 }

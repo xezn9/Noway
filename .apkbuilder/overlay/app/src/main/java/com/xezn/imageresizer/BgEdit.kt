@@ -8,7 +8,19 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.components.LiquidSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -211,89 +223,145 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
         }
     }
 
-    @Composable
-    fun Btn(text: String, color: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-        Box(
-            modifier.height(48.dp).clip(RoundedCornerShape(24.dp))
-                .background(color.copy(alpha = if (enabled) 1f else 0.4f))
-                .clickable(enabled = enabled, onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) { Text(text, color = Color.White, fontWeight = FontWeight.Bold) }
-    }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    val backdrop = rememberLayerBackdrop()
 
-    val gray = Color(0xFF3A3A3C)
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(tr("إلغاء", "Cancel"), gray, Modifier.weight(1f)) { onCancel() }
-                Btn(tr("تراجع", "Undo"), gray, Modifier.weight(1f), undo.isNotEmpty() && !busy) {
-                    val d = data ?: return@Btn
-                    val (idx, old) = undo.removeAt(undo.lastIndex)
-                    for (i in idx.indices) d.px[idx[i]] = old[i]
-                    d.out.setPixels(d.px, 0, d.w, 0, 0, d.w, d.h)
-                    version++
-                }
-                Btn(tr("تم", "Done"), accent, Modifier.weight(1f), data != null && !busy) {
-                    val d = data ?: return@Btn
-                    busy = true
-                    scope.launch {
-                        val bytes = withContext(Dispatchers.Default) {
-                            java.io.ByteArrayOutputStream().also { d.out.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Brush.verticalGradient(listOf(Color(0xFF151A2B), Ink))))
+            Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    StudioButton(StudioIcons.Close, tr("إلغاء", "Cancel"), onClick = onCancel)
+                    StudioButton(StudioIcons.Undo, tr("تراجع", "Undo"), enabled = undo.isNotEmpty() && !busy) {
+                        val d = data ?: return@StudioButton
+                        val (idx, old) = undo.removeAt(undo.lastIndex)
+                        for (i in idx.indices) d.px[idx[i]] = old[i]
+                        d.out.setPixels(d.px, 0, d.w, 0, 0, d.w, d.h)
+                        version++
+                    }
+                    StudioButton(StudioIcons.Check, tr("تم", "Done"), accent, enabled = data != null && !busy) {
+                        val d = data ?: return@StudioButton
+                        busy = true
+                        scope.launch {
+                            val bytes = withContext(Dispatchers.Default) {
+                                java.io.ByteArrayOutputStream().also { d.out.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                            }
+                            onDone(d.out, bytes)
                         }
-                        onDone(d.out, bytes)
                     }
                 }
-            }
-            Canvas(
-                Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(data) {
-                    val d = data ?: return@pointerInput
-                    val scale = minOf(size.width / d.w.toFloat(), size.height / d.h.toFloat())
-                    val origin = Offset((size.width - d.w * scale) / 2f, (size.height - d.h * scale) / 2f)
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        if (busy) return@awaitEachGesture
-                        stroke.clear()
-                        stroke.add((down.position - origin) / scale)
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            stroke.add((change.position - origin) / scale)
-                            change.consume()
+                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(28.dp)).background(Color(0xFF07080D))) {
+                    Canvas(
+                        Modifier.fillMaxSize().pointerInput(data) {
+                            val d = data ?: return@pointerInput
+                            val fit = minOf(size.width / d.w.toFloat(), size.height / d.h.toFloat())
+                            val origin = Offset((size.width - d.w * fit) / 2f, (size.height - d.h * fit) / 2f)
+                            fun toImage(p: Offset) = ((p - pan) / zoom - origin) / fit
+                            fun inside(p: Offset) = p.x >= 0 && p.y >= 0 && p.x <= d.w && p.y <= d.h
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                var pinching = false
+                                stroke.clear()
+                                val first = toImage(down.position)
+                                if (!busy && inside(first)) { stroke.add(first); finger = down.position }
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val down2 = event.changes.count { it.pressed }
+                                    if (down2 == 0) break
+                                    if (down2 >= 2) {
+                                        pinching = true
+                                        stroke.clear(); finger = null
+                                        val c = event.calculateCentroid()
+                                        if (c.isSpecified) {
+                                            val z = (zoom * event.calculateZoom()).coerceIn(1f, 6f)
+                                            val p = c - (c - pan) * (z / zoom) + event.calculatePan()
+                                            zoom = z
+                                            pan = Offset(p.x.coerceIn(size.width * (1 - z), 0f), p.y.coerceIn(size.height * (1 - z), 0f))
+                                        }
+                                    } else if (!pinching && !busy) {
+                                        val pos = event.changes.first { it.pressed }.position
+                                        val q = toImage(pos)
+                                        if (stroke.isNotEmpty() || inside(q)) {
+                                            stroke.add(Offset(q.x.coerceIn(0f, d.w.toFloat()), q.y.coerceIn(0f, d.h.toFloat())))
+                                            finger = pos
+                                        }
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                                finger = null
+                                if (!pinching && !busy && stroke.isNotEmpty()) apply(d, stroke.toList(), brush.dp.toPx() / (fit * zoom), restore)
+                            }
                         }
-                        apply(d, stroke.toList(), brush.dp.toPx() / scale, restore)
+                    ) {
+                        val d = data ?: return@Canvas
+                        version // يعيد الرسم بعد كل تعديل
+                        val fit = minOf(size.width / d.w, size.height / d.h)
+                        val origin = Offset((size.width - d.w * fit) / 2f, (size.height - d.h * fit) / 2f)
+                        val radius = brush.dp.toPx()
+                        val color = if (restore) Mint else Coral
+                        fun DrawScope.scene() = withTransform({
+                            translate(pan.x, pan.y); scale(zoom, zoom, Offset.Zero)
+                            translate(origin.x, origin.y); scale(fit, fit, Offset.Zero)
+                        }) {
+                            // الفرشة ما تطلع خارج الصورة
+                            clipRect(0f, 0f, d.w.toFloat(), d.h.toFloat()) {
+                                drawImage(d.ghost.asImageBitmap(), alpha = 0.2f)
+                                drawImage(d.out.asImageBitmap())
+                                flash?.let { drawImage(it) }
+                                if (stroke.isNotEmpty()) {
+                                    val path = Path()
+                                    path.moveTo(stroke[0].x, stroke[0].y); path.lineTo(stroke[0].x + 0.1f, stroke[0].y)
+                                    stroke.forEach { path.lineTo(it.x, it.y) }
+                                    drawPath(path, color.copy(alpha = 0.4f), style = Stroke(radius * 2f / (fit * zoom), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                }
+                            }
+                        }
+                        scene()
+                        finger?.let { f ->
+                            // العدسة المكبرة: تنتقل للجهة الثانية حتى ما يغطيها الإصبع
+                            val lr = 64.dp.toPx()
+                            val center = Offset(if (f.x < size.width / 2) size.width - lr - 10.dp.toPx() else lr + 10.dp.toPx(), lr + 10.dp.toPx())
+                            val mag = (lr * 0.6f / radius).coerceIn(1.4f, 2.5f)
+                            val circle = Path().apply { addOval(Rect(center, lr)) }
+                            clipPath(circle) {
+                                drawRect(Ink)
+                                withTransform({
+                                    translate(center.x - f.x * mag, center.y - f.y * mag); scale(mag, mag, Offset.Zero)
+                                }) { scene() }
+                            }
+                            drawCircle(Color.White, lr, center, style = Stroke(3.dp.toPx()))
+                            drawCircle(color, minOf(radius * mag, lr), center, style = Stroke(1.5.dp.toPx()))
+                            drawCircle(color, 2.dp.toPx(), center)
+                        }
                     }
-                }
-            ) {
-                val d = data ?: return@Canvas
-                version // يعيد الرسم بعد كل تعديل
-                val scale = minOf(size.width / d.w, size.height / d.h)
-                val dst = IntSize((d.w * scale).toInt(), (d.h * scale).toInt())
-                val at = IntOffset(((size.width - d.w * scale) / 2f).toInt(), ((size.height - d.h * scale) / 2f).toInt())
-                drawImage(d.ghost.asImageBitmap(), dstOffset = at, dstSize = dst, alpha = 0.18f)
-                drawImage(d.out.asImageBitmap(), dstOffset = at, dstSize = dst)
-                flash?.let { drawImage(it, dstOffset = at, dstSize = dst) }
-                if (stroke.isNotEmpty()) {
-                    val p = Path()
-                    stroke.forEachIndexed { i, o ->
-                        val x = at.x + o.x * scale; val y = at.y + o.y * scale
-                        if (i == 0) { p.moveTo(x, y); p.lineTo(x + 0.1f, y) } else p.lineTo(x, y)
-                    }
-                    drawPath(
-                        p, (if (restore) Color(0xFF34C759) else Color(0xFFFF453A)).copy(alpha = 0.4f),
-                        style = Stroke(brush.dp.toPx() * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    if (info.isNotEmpty()) Text(
+                        info, color = Color.White, fontSize = 12.sp,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp)
+                            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC1B2033)).padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
-            }
-            if (info.isNotEmpty()) Text(info, color = Color.White, fontSize = 14.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(tr("ذكي (شي كامل)", "Smart (object)"), if (smart) accent else gray, Modifier.weight(1f), !busy) { smart = true }
-                Btn(tr("يدوي (جزء)", "Manual (part)"), if (!smart) accent else gray, Modifier.weight(1f), !busy) { smart = false; info = "" }
-            }
-            Text(tr("حجم الفرشة", "Brush size"), color = Color.Gray, fontSize = 12.sp)
-            Slider(value = brush, onValueChange = { brush = it }, valueRange = 6f..48f)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(tr("استعادة", "Restore"), if (restore) Color(0xFF249C43) else gray, Modifier.weight(1f)) { restore = true }
-                Btn(tr("اقتصاص", "Erase"), if (!restore) Color(0xFFD93A31) else gray, Modifier.weight(1f)) { restore = false }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Glass).padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.size(8.dp).background(Color.White, CircleShape))
+                        LiquidSlider(
+                            value = { brush }, onValueChange = { brush = it }, valueRange = 6f..48f,
+                            visibilityThreshold = 0.01f, backdrop = backdrop, modifier = Modifier.weight(1f), dark = true
+                        )
+                        Box(Modifier.size(22.dp).background(Color.White, CircleShape))
+                    }
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                        StudioButton(StudioIcons.Restore, tr("استعادة", "Restore"), if (restore) Mint else Glass, 64.dp, tint = if (restore) Ink else Color.White) { restore = true }
+                        StudioButton(StudioIcons.Cut, tr("اقتصاص", "Erase"), if (!restore) Coral else Glass, 64.dp, tint = if (!restore) Ink else Color.White) { restore = false }
+                        Box(Modifier.width(1.dp).height(36.dp).background(Glass))
+                        StudioButton(StudioIcons.Wand, tr("ذكي", "Smart"), if (smart) accent else Glass, enabled = !busy) { smart = true }
+                        StudioButton(StudioIcons.Brush, tr("يدوي", "Manual"), if (!smart) accent else Glass, enabled = !busy) { smart = false; info = "" }
+                    }
+                }
             }
         }
     }
