@@ -15,7 +15,7 @@ android {
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
         // رقم الإصدار اللي يقارنه التحديث التلقائي مع حقل version بمستند Firestore (updates/imageresizer).
         // أرفعه بكل تحديث جديد، وبعد ما تنشر الـ APK تكتب نفس الرقم بحقل version
-        versionName = "1.1.0"
+        versionName = "1.1.1"
     }
 
     // توقيع ثابت: نفس الملف imageresizer-release.jks لكل بناء (debug و release)،
