@@ -558,6 +558,21 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
+    var studio by remember { mutableStateOf(false) }
+    if (studio && img != null && result != null) {
+        CutoutEditor(img.uri, result, onClose = { studio = false }) { bytes ->
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val base = img.name.substringBeforeLast('.') + "-edit"
+                        ImageUtils.saveStream(ctx, base, settings.exportPrefs(), bytes.size.toLong(), "PNG") { it.write(bytes) }
+                    }.getOrElse { SaveResult(false, tr("فشل الحفظ: ${it.message}", "Save failed: ${it.message}")) }
+                }
+                bgToast(ctx, res.message)
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         Crossfade(targetState = img, animationSpec = tween(500), label = "cutBg") { shownImg ->
             if (shownImg != null) FormatBackdropImage(shownImg, ui.dark, scroll)
@@ -610,6 +625,8 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 Box(Modifier.rise(c)) {
                     IosGroup(ui) {
                         if (result != null) {
+                            IosRow(ui, tr("المحرر", "Editor"), icon = R.drawable.ic_row_brush, iconBg = Color(0xFFEC4899), onClick = { studio = true }) { IosChevron(ui) }
+                            IosDivider(ui)
                             IosRow(ui, tr("تعديل القص", "Edit cutout"), icon = R.drawable.ic_row_brush, iconBg = Color(0xFF8B5CF6), onClick = { editing = true }) { IosChevron(ui) }
                             IosDivider(ui)
                         }
