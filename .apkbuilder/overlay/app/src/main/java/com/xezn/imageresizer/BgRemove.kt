@@ -130,7 +130,7 @@ private val BgGreen = Color(0xFF30D158)
 private val BgGray = Color(0xFF636366)
 
 /** شكل المنصّة: زوايا كبيرة بقطرين متقابلين وصغيرة بالباقي (غير متماثلة) */
-private val StageShape = RoundedCornerShape(topStart = 56.dp, topEnd = 14.dp, bottomEnd = 56.dp, bottomStart = 14.dp)
+private val StageShape = RoundedCornerShape(32.dp)
 
 /** حالة الواجهة تبقى حية حتى لو تنقّل المستخدم بين التبويبات (ما تضيع النتيجة) */
 private class BgState {
@@ -422,7 +422,7 @@ private fun Modifier.bgClickable(enabled: Boolean = true, onClick: () -> Unit): 
 
 /** ظهور العناصر بالتتابع (نفس إيقاع باقي التطبيق) */
 @Composable
-private fun Modifier.bgRise(c: Cascade, dy: Dp = 26.dp): Modifier {
+internal fun Modifier.bgRise(c: Cascade, dy: Dp = 26.dp): Modifier {
     val delayMs = remember { c.take() }
     val a = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -556,53 +556,49 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B1740), Ink, Ink)))) {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(scroll)
-                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 130.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(tr("استوديو القص", "Cutout studio"), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.bgRise(c))
-            Box(
-                Modifier.fillMaxWidth().bgRise(c, 40.dp).clip(RoundedCornerShape(40.dp)).background(Glass)
-                    .border(1.5.dp, Brush.linearGradient(listOf(ui.accent, Color(0xFF8B5CF6), Mint)), RoundedCornerShape(40.dp))
-                    .padding(8.dp)
-            ) { BgStage(ui, st, busySec) { openPicker() } }
-
-            if (result != null) {
-                Box(Modifier.clip(RoundedCornerShape(30.dp)).background(Glass).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    BgSwatchRow(ui, st.swatch) { st.swatch = it }
-                }
-            }
-
-            Row(
-                Modifier.bgRise(c).clip(RoundedCornerShape(50.dp)).background(Glass).padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically
-            ) {
-                when {
-                    img == null -> StudioButton(StudioIcons.Photo, tr("اختيار صورة", "Choose photo"), ui.accent, 72.dp, busy = st.loading) { openPicker() }
-                    result == null -> {
-                        StudioButton(StudioIcons.Photo, tr("تغيير", "Change"), enabled = !st.busy) { openPicker() }
-                        StudioButton(StudioIcons.Cut, tr("إزالة الخلفية", "Remove background"), ui.accent, 72.dp, busy = st.busy || st.loading) { runRemove() }
-                    }
-                    else -> {
-                        StudioButton(StudioIcons.Photo, tr("صورة أخرى", "Another"), enabled = !st.saving) { openPicker() }
-                        StudioButton(StudioIcons.Brush, tr("تحرير", "Edit"), Color(0xFF8B5CF6), 72.dp) { editing = true }
-                        StudioButton(StudioIcons.Save, tr("حفظ PNG", "Save PNG"), Mint, busy = st.saving, tint = Ink) { save() }
-                    }
-                }
-            }
-
-            if (img != null) {
-                val detail = if (result == null) "\u2066${img.origW} × ${img.origH}\u2069"
-                else "\u2066${img.origW} × ${img.origH}  •  ${formatBytes(st.resultBytes?.size?.toLong() ?: 0L)}  •  ${st.engine}\u2069"
-                Text(detail, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
-            }
-            st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
-            st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(scroll)
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 130.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(Modifier.bgRise(c).padding(horizontal = 4.dp)) {
+            Text(tr("خلفية", "Background"), color = ui.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (img == null) tr("اختار صورة حتى نشيل خلفيتها", "Pick a photo to remove its background")
+                else "\u2066${img.origW} × ${img.origH}\u2069" + if (result != null) "  •  \u2066${formatBytes(st.resultBytes?.size?.toLong() ?: 0L)}\u2069" else "",
+                color = ui.subText, fontSize = 13.sp
+            )
         }
+        Box(Modifier.fillMaxWidth().bgRise(c, 40.dp)) { BgStage(ui, st, busySec) { openPicker() } }
+
+        if (result != null) {
+            Column(
+                Modifier.fillMaxWidth().bgRise(c).clip(RoundedCornerShape(26.dp)).background(ui.cardBg).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(tr("لون الخلفية", "Background color"), color = ui.subText, fontSize = 12.sp)
+                BgSwatchRow(ui, st.swatch) { st.swatch = it }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().bgRise(c), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val one = Modifier.weight(1f)
+            when {
+                img == null -> LabeledTile(StudioIcons.Photo, tr("اختيار صورة", "Choose photo"), ui.accent, Color.White, one, busy = st.loading) { openPicker() }
+                result == null -> {
+                    LabeledTile(StudioIcons.Photo, tr("تغيير الصورة", "Change"), ui.cardBg, ui.text, one, enabled = !st.busy) { openPicker() }
+                    LabeledTile(StudioIcons.Cut, tr("إزالة الخلفية", "Remove"), ui.accent, Color.White, Modifier.weight(2f), busy = st.busy || st.loading) { runRemove() }
+                }
+                else -> {
+                    LabeledTile(StudioIcons.Photo, tr("صورة ثانية", "Another"), ui.cardBg, ui.text, one, enabled = !st.saving) { openPicker() }
+                    LabeledTile(StudioIcons.Brush, tr("تعديل القص", "Edit"), ui.cardBg, ui.accent, one) { editing = true }
+                    LabeledTile(StudioIcons.Save, tr("حفظ PNG", "Save PNG"), ui.accent, Color.White, one, busy = st.saving) { save() }
+                }
+            }
+        }
+        st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
+        st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
     }
 }
 
@@ -640,7 +636,7 @@ private fun BgStage(ui: UiCtx, st: BgState, busySec: Int, onPick: () -> Unit) {
     val img = st.image
     val result = st.result
     val ratioTarget = if (img != null) {
-        (img.preview.width.toFloat() / img.preview.height).coerceIn(0.62f, 1.45f)
+        (img.preview.width.toFloat() / img.preview.height).coerceIn(0.85f, 1.45f)
     } else 0.9f
     val ratio by animateFloatAsState(
         targetValue = ratioTarget,
@@ -881,18 +877,18 @@ private fun BgSwatchRow(ui: UiCtx, selected: Int, onSelect: (Int) -> Unit) {
                 label = "bgSwatchRing"
             )
             Box(
-                Modifier.size(38.dp).bgClickable { onSelect(i) },
+                Modifier.size(34.dp).bgClickable { onSelect(i) },
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     Modifier
-                        .size(38.dp)
+                        .size(34.dp)
                         .graphicsLayer { alpha = ring }
                         .border(2.dp, ui.accent, CircleShape)
                 )
                 Box(
                     Modifier
-                        .size(28.dp)
+                        .size(25.dp)
                         .scale(1f - 0.1f * ring)
                         .clip(CircleShape)
                         .border(1.dp, ui.subText.copy(alpha = 0.35f), CircleShape)

@@ -1,5 +1,6 @@
 package com.xezn.imageresizer
 
+import com.xezn.imageresizer.anim.Cascade
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.*
@@ -227,22 +228,24 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
     var pan by remember { mutableStateOf(Offset.Zero) }
     var finger by remember { mutableStateOf<Offset?>(null) }
     val backdrop = rememberLayerBackdrop()
+    val rise = remember { Cascade(80) }
+    val card = Color(0xFF1C1C1E)
 
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Brush.verticalGradient(listOf(Color(0xFF151A2B), Ink))))
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(Color.Black))
             Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    StudioButton(StudioIcons.Close, tr("إلغاء", "Cancel"), onClick = onCancel)
-                    StudioButton(StudioIcons.Undo, tr("تراجع", "Undo"), enabled = undo.isNotEmpty() && !busy) {
-                        val d = data ?: return@StudioButton
+                Row(Modifier.fillMaxWidth().bgRise(rise), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    CapsuleButton(StudioIcons.Close, tr("إلغاء", "Cancel"), card, Color.White, onClick = onCancel)
+                    CapsuleButton(StudioIcons.Undo, tr("تراجع", "Undo"), card, Color.White, undo.isNotEmpty() && !busy) {
+                        val d = data ?: return@CapsuleButton
                         val (idx, old) = undo.removeAt(undo.lastIndex)
                         for (i in idx.indices) d.px[idx[i]] = old[i]
                         d.out.setPixels(d.px, 0, d.w, 0, 0, d.w, d.h)
                         version++
                     }
-                    StudioButton(StudioIcons.Check, tr("تم", "Done"), accent, enabled = data != null && !busy) {
-                        val d = data ?: return@StudioButton
+                    CapsuleButton(StudioIcons.Check, tr("تم", "Done"), accent, Color.White, data != null && !busy) {
+                        val d = data ?: return@CapsuleButton
                         busy = true
                         scope.launch {
                             val bytes = withContext(Dispatchers.Default) {
@@ -252,7 +255,7 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(28.dp)).background(Color(0xFF07080D))) {
+                Box(Modifier.fillMaxWidth().weight(1f).bgRise(rise, 40.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF07080D))) {
                     Canvas(
                         Modifier.fillMaxSize().pointerInput(data) {
                             val d = data ?: return@pointerInput
@@ -336,16 +339,17 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
                             drawCircle(color, 2.dp.toPx(), center)
                         }
                     }
-                    if (info.isNotEmpty()) Text(
-                        info, color = Color.White, fontSize = 12.sp,
+                    Text(
+                        info.ifEmpty { if (restore) tr("مرّر إصبعك على الجزء الي تريد ترجّعه", "Paint what to restore") else tr("مرّر إصبعك على الجزء الي تريد تقصه", "Paint what to erase") }, color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp)
                             .clip(RoundedCornerShape(20.dp)).background(Color(0xCC1B2033)).padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Glass).padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    Modifier.fillMaxWidth().bgRise(rise).clip(RoundedCornerShape(32.dp)).background(card).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    Text(tr("حجم الفرشاة", "Brush size") + "  ${brush.toInt()}", color = Color(0xFF98989F), fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Box(Modifier.size(8.dp).background(Color.White, CircleShape))
                         LiquidSlider(
@@ -354,12 +358,19 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
                         )
                         Box(Modifier.size(22.dp).background(Color.White, CircleShape))
                     }
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                        StudioButton(StudioIcons.Restore, tr("استعادة", "Restore"), if (restore) Mint else Glass, 64.dp, tint = if (restore) Ink else Color.White) { restore = true }
-                        StudioButton(StudioIcons.Cut, tr("اقتصاص", "Erase"), if (!restore) Coral else Glass, 64.dp, tint = if (!restore) Ink else Color.White) { restore = false }
-                        Box(Modifier.width(1.dp).height(36.dp).background(Glass))
-                        StudioButton(StudioIcons.Wand, tr("ذكي", "Smart"), if (smart) accent else Glass, enabled = !busy) { smart = true }
-                        StudioButton(StudioIcons.Brush, tr("يدوي", "Manual"), if (!smart) accent else Glass, enabled = !busy) { smart = false; info = "" }
+                    Box(Modifier.bgRise(rise)) {
+                        SlidingChoice(
+                            tr("الأداة", "Tool"),
+                            listOf(StudioIcons.Restore to tr("استعادة", "Restore"), StudioIcons.Cut to tr("قص", "Erase")),
+                            if (restore) 0 else 1, if (restore) Mint else Coral, Ink
+                        ) { restore = it == 0 }
+                    }
+                    Box(Modifier.bgRise(rise)) {
+                        SlidingChoice(
+                            tr("طريقة التحديد", "Selection"),
+                            listOf(StudioIcons.Wand to tr("ذكي", "Smart"), StudioIcons.Brush to tr("يدوي", "Manual")),
+                            if (smart) 0 else 1, accent, Color.White, !busy
+                        ) { smart = it == 0; if (!smart) info = "" }
                     }
                 }
             }
