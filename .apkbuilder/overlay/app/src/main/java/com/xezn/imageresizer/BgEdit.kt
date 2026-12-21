@@ -117,6 +117,7 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
         busy = true
         scope.launch {
             info = if (smart) tr("جارٍ التعرف... (أول مرة ينزل الموديل)", "Recognizing... (first run downloads the model)") else ""
+            var error = ""
             val found = if (!smart) null else withContext(Dispatchers.IO) {
                 runCatching {
                     val mask = SmartObject.select(ctx, d.src, d.w, d.h, pts)
@@ -139,13 +140,13 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
                     idx = idx.copyOf(n); values = values.copyOf(n)
                     val name = if (n > 0) SmartObject.name(d.src, d.w, idx) else null
                     Triple(idx, values, name)
-                }.getOrNull()
+                }.onFailure { error = it.toString().take(200) }.getOrNull()
             }
             val sel = found?.first ?: withContext(Dispatchers.Default) { smartSelect(d, pts, r) }
             val values = found?.second ?: IntArray(sel.size) { if (add) d.src[sel[it]] else 0 }
             info = when {
                 !smart -> ""
-                found == null -> tr("الموديل ما اشتغل (تأكد من النت)، استعملت اليدوي", "Model failed, used manual")
+                found == null -> tr("الموديل ما اشتغل، استعملت اليدوي\n$error", "Model failed, used manual\n$error")
                 sel.isEmpty() -> tr("ماكو شي يتغير هنا", "Nothing to change here")
                 else -> found.third?.let { tr("تعرفت على: $it", "Recognized: $it") } ?: tr("تحدد الشي", "Object selected")
             }

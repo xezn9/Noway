@@ -49,7 +49,9 @@ object SmartObject {
     @Synchronized
     fun select(ctx: Context, src: IntArray, w: Int, h: Int, pts: List<Offset>): FloatBuffer {
         val s = segmenter ?: run {
-            val bytes = model(ctx).readBytes()
+            // الموديل المدمج بالتطبيق أولاً، وإذا ماكو ينزل من النت
+            val bytes = runCatching { ctx.assets.open("interactive_segmentation.task").use { it.readBytes() } }
+                .getOrElse { model(ctx).readBytes() }
             val buf = ByteBuffer.allocateDirect(bytes.size).put(bytes)
             buf.rewind()
             InteractiveSegmenter.createFromOptions(
@@ -70,8 +72,9 @@ object SmartObject {
         val stroke = Stroke.builder().setBrushMode(Stroke.BrushMode.POSITIVE)
             .setPoints(points).setCompleted(true).build()
         val mask = s.segment(listOf(stroke))
-        check(mask.width == w && mask.height == h) { "mask size" }
-        return ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val out = ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        return if (mask.width == w && mask.height == h) out
+        else MatteEngine.resizeMask(out, mask.width, mask.height, mask.width, w, h)
     }
 
     private val names = mapOf(

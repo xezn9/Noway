@@ -1,3 +1,4 @@
+import java.net.URL
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -93,3 +94,17 @@ dependencies {
     // Glasmio: الشريط السفلي ومكتبة الأيقونات (SF Symbols). المصدر في مجلد glasmio/ ويتبني معه
     implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
 }
+
+// ينزّل موديل التعرف إلى assets قبل البناء (مرة وحدة)
+tasks.register("fetchMagicTouch") {
+    val dest = layout.projectDirectory.file("src/main/assets/interactive_segmentation.task").asFile
+    val link = "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task"
+    doLast {
+        if (dest.exists()) return@doLast
+        dest.parentFile.mkdirs()
+        val part = File(dest.path + ".part")
+        URL(link).openStream().use { i -> part.outputStream().use { i.copyTo(it) } }
+        check(part.renameTo(dest)) { "rename failed" }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn("fetchMagicTouch") }
