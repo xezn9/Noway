@@ -527,6 +527,16 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val img = st.image
     val result = st.result
 
+    var editing by remember { mutableStateOf(false) }
+    if (editing && img != null && result != null) {
+        BgEditDialog(img.uri, result, ui.accent, onCancel = { editing = false }) { bmp, bytes ->
+            st.result = bmp
+            st.resultBytes = bytes
+            st.savedMsg = null
+            editing = false
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -603,7 +613,14 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                     ) { openPicker() }
                 }
 
-                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  GlassButton(
+                      text = tr("تحرير", "Edit"),
+                      ui = ui,
+                      modifier = Modifier.fillMaxWidth(),
+                      enabled = !st.saving
+                  ) { editing = true }
+                  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton(
                         text = if (st.saving) tr("جارٍ الحفظ...", "Saving...") else tr("حفظ PNG", "Save PNG"),
                         ui = ui,
@@ -618,6 +635,7 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                         tint = BgGray,
                         enabled = !st.saving
                     ) { openPicker() }
+                  }
                 }
             }
         }
