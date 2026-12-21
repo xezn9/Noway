@@ -191,6 +191,8 @@ private object BgSegmenter {
             // النماذج مدربة على الأشخاص: إذا ML Kit شايف شي مختلف كلياً (منتج، حيوان...) ناخذ رأيه
             val check = if (matte.trusted) null else runCatching { subjectMask(1) }.getOrNull()
             return if (check == null || MatteEngine.agreement(matte.alpha, check) >= 0.6f) {
+                // نسد الثقوب: الي ML Kit متأكد منه إنه من الشخص ما ينمسح
+                if (check != null) keepSubject(matte.alpha, check)
                 done(matte.alpha, true, matte.engine)
             } else {
                 done(check, false, "ML Kit")
@@ -235,6 +237,13 @@ private object BgSegmenter {
      * 2) ننحف الحافة بكسل (أو 2 للصور الكبيرة) ونعمل لها نعومة خفيفة.
      * 3) نبدّل لون بكسلات الحافة بلون الشخص من الداخل (تنظيف التلوّث اللوني) فما تبقى حواف بيضاء.
      */
+    private fun keepSubject(alpha: FloatBuffer, subject: FloatBuffer) {
+        for (i in 0 until minOf(alpha.capacity(), subject.capacity())) {
+            val s = ((subject.get(i) - 0.85f) / 0.1f).coerceIn(0f, 1f)
+            if (s > alpha.get(i)) alpha.put(i, s)
+        }
+    }
+
     private fun refineCutout(src: Bitmap, mask: FloatBuffer, soft: Boolean): Bitmap {
         val w = src.width
         val h = src.height

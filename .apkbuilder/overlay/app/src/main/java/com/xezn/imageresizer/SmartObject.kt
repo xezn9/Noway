@@ -17,7 +17,6 @@ import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
@@ -29,7 +28,13 @@ object SmartObject {
 
     private fun model(ctx: Context): File {
         val dest = File(ctx.noBackupFilesDir, "magic_touch.task")
-        if (dest.exists()) return dest
+        if (dest.length() > 0) return dest
+        // الموديل المدمج بالتطبيق ينسخ لملف، وإذا ماكو ينزل من النت
+        runCatching {
+            ctx.assets.open("interactive_segmentation.task").use { i -> dest.outputStream().use { i.copyTo(it) } }
+        }
+        if (dest.length() > 0) return dest
+        dest.delete()
         val part = File(dest.path + ".part")
         val c = URL(URL_MODEL).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
@@ -49,15 +54,10 @@ object SmartObject {
     @Synchronized
     fun select(ctx: Context, src: IntArray, w: Int, h: Int, pts: List<Offset>): FloatBuffer {
         val s = segmenter ?: run {
-            // الموديل المدمج بالتطبيق أولاً، وإذا ماكو ينزل من النت
-            val bytes = runCatching { ctx.assets.open("interactive_segmentation.task").use { it.readBytes() } }
-                .getOrElse { model(ctx).readBytes() }
-            val buf = ByteBuffer.allocateDirect(bytes.size).put(bytes)
-            buf.rewind()
             InteractiveSegmenter.createFromOptions(
                 ctx.applicationContext,
                 InteractiveSegmenterOptions.builder()
-                    .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(buf).build())
+                    .setBaseOptions(BaseOptions.builder().setModelAssetPath(model(ctx).absolutePath).build())
                     .build()
             ).also { segmenter = it }
         }
