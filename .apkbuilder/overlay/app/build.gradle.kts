@@ -16,6 +16,9 @@ android {
         // رقم الإصدار اللي يقارنه التحديث التلقائي مع حقل version بمستند Firestore (updates/imageresizer).
         // أرفعه بكل تحديث جديد، وبعد ما تنشر الـ APK تكتب نفس الرقم بحقل version
         versionName = "1.1.1"
+
+        // مكتبة ONNX Runtime كبيرة، فنبني لمعمارية هواتف 64-bit فقط
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // توقيع ثابت: نفس الملف imageresizer-release.jks لكل بناء (debug و release)،
@@ -76,6 +79,9 @@ dependencies {
     // Liquid Glass الحقيقية (نفس نسخة الـ catalog)
     // إزالة الخلفية على الجهاز (ML Kit Subject Segmentation)
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+
+    // تشغيل نموذجي PP-Matting و MODNet (ملفات ONNX تنزل عند أول استخدام)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")

@@ -11,5 +11,16 @@
 -keepattributes SourceFile,LineNumberTable
 -keepnames class com.xezn.imageresizer.**
 
-# خدمة التحديث بالخلفية
--keep class com.xezn.imageresizer.UpdateJobService { *; }
+
+# ONNX Runtime (تشغيل PP-Matting و MODNet): كود الـ C++ ينادي كلاسات الجافا بأسمائها
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
+
+# محرك القص ونماذجه
+-keep class com.xezn.imageresizer.MatteEngine { *; }
+-keep class com.xezn.imageresizer.MatteModels { *; }
+-keep class com.xezn.imageresizer.MatteModels$Spec { *; }
+-keep class com.xezn.imageresizer.Matte { *; }

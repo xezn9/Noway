@@ -8,9 +8,6 @@
     <!-- تثبيت التحديث اللي ينزل من GitHub (يطلب من المستخدم يسمح مرة وحدة) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- يرجّع جدولة التحديث التلقائي بالخلفية بعد إعادة تشغيل الجهاز -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
     <!-- المستعرض المدمج يقرأ صور الجهاز -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -49,22 +46,10 @@
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="subject_segment" />
 
-        <!-- يعطي مثبّت النظام صلاحية قراءة ملف التحديث (filesDir/updates) -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-        <!-- التحديث التلقائي بالخلفية (JobScheduler) -->
-        <service
-            android:name=".UpdateJobService"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- يستقبل نتيجة جلسة التثبيت من المثبّت الداخلي (PackageInstaller) -->
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".MainActivity"

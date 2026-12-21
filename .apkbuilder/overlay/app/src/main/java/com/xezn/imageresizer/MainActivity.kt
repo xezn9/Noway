@@ -82,8 +82,8 @@ class MainActivity : ComponentActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
-        // التحديثات: تنظيف، إظهار التحديث المنزّل (إن وجد)، وتشغيل التحديث التلقائي بالخلفية إذا كان مفعّل
-        UpdateManager.onAppStart(applicationContext, settings.autoUpdate)
+        // التحديثات: عند كل فتح للتطبيق نفحص Firebase، وإذا فيه إصدار جديد تطلع نافذة التحديث (UpdateOverlay)
+        UpdateManager.onAppStart(applicationContext)
         setContent { App(settings) }
     }
 
@@ -157,7 +157,6 @@ fun App(settings: SettingsStore) {
             LocalAnimSpeedScreen provides animSpeedScreen,
             LocalThemeReveal provides themeReveal,
             LocalThemeStudio provides themeStudio,
-            LocalUpdateDialog provides updateDialog,
             LocalGlass provides glassStyle
         ) {
             // الأزرار والبطاقات تأخذ الخلفية فقط، والشريط السفلي يأخذ كل المحتوى
@@ -344,7 +343,7 @@ fun App(settings: SettingsStore) {
                 AnimSpeedOverlay(animSpeedScreen, uiForContent, settings)
 
                 // نافذة التحديث (يدوي/تلقائي): التحقق، التنزيل، والتثبيت
-                UpdateOverlay(updateDialog, uiForContent, settings)
+                UpdateOverlay(updateDialog, uiForContent)
 
                 // انيميشن تبديل الثيم: صورة الشاشة القديمة تنثقب بدائرة تكبر من الزر
                 ThemeRevealOverlay(themeReveal)

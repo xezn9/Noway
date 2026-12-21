@@ -148,6 +148,13 @@ jobs:
         run: |
           D="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
           mkdir -p "$D"
+          # قواعد R8 لا يلمس PP-Matting و MODNet (ONNX Runtime + محرك القص)
+          cat > "$D/../bg-keep.pro" <<'KEEP'
+          -keep class ai.onnxruntime.** { *; }
+          -dontwarn ai.onnxruntime.**
+          -keep class com.xezn.imageresizer.Matte* { *; }
+          -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+          KEEP
           cat > "$D/apkbuilder-release.gradle" <<'GRADLE_INIT'
           allprojects { p ->
               p.tasks.configureEach { t ->
@@ -161,6 +168,7 @@ jobs:
                           rel.minifyEnabled = true
                           rel.shrinkResources = true
                           rel.proguardFiles(android.getDefaultProguardFile('proguard-android-optimize.txt'))
+                          rel.proguardFiles(new File(p.gradle.gradleUserHomeDir, 'bg-keep.pro'))
                           def dbg = android.buildTypes.findByName('debug')
                           rel.signingConfig = (dbg != null && dbg.signingConfig != null) ? dbg.signingConfig : android.signingConfigs.getByName('debug')
                       }
@@ -177,6 +185,22 @@ jobs:
           else
             gradle assembleRelease --stacktrace
           fi
+      - name: 'فحص التقنيتين بعد R8'
+        run: |
+          APK="$(find . -path '*/build/outputs/apk/release/*.apk' | head -n 1)"
+          DEXDUMP="$(find "$ANDROID_HOME/build-tools" -name dexdump | sort -V | tail -n 1)"
+          "$DEXDUMP" "$APK" | grep 'Class descriptor' > "$RUNNER_TEMP/classes.txt"
+          FAIL=0
+          for C in ai/onnxruntime/OrtEnvironment ai/onnxruntime/OrtSession ai/onnxruntime/OnnxTensor \
+                   ai/onnxruntime/TensorInfo ai/onnxruntime/OrtException \
+                   com/xezn/imageresizer/MatteEngine com/xezn/imageresizer/MatteModels; do
+            grep -qF "'L$C;'" "$RUNNER_TEMP/classes.txt" || { echo "::error::الكلاس $C مفقود أو تغيّر اسمه"; FAIL=1; }
+          done
+          for L in libonnxruntime.so libonnxruntime4j_jni.so; do
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/$L" || { echo "::error::المكتبة $L مفقودة من الـ APK"; FAIL=1; }
+          done
+          [ "$FAIL" = 0 ] && echo "التقنيتين سليمة"
+          exit $FAIL
       - name: 'رفع ملف APK'
         uses: actions/upload-artifact@v4
         with:

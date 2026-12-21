@@ -1795,10 +1795,6 @@ fun SettingsScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 }
             }
 
-            // التحقق من وجود تحديثات: يفتح قائمة (تحديث يدوي / تحديث تلقائي)، والتحديثات تجي من GitHub Releases (Updater.kt)
-            IosDivider(ui)
-            UpdateMenuRow(ui, settings)
-
             // التواصل (كان تبويب بالشريط السفلي): زر يفتح صفحة التواصل كورقة سفلية
             IosDivider(ui)
             IosRow(

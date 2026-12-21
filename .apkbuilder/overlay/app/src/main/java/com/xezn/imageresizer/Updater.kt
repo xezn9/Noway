@@ -1,22 +1,20 @@
 package com.xezn.imageresizer
 
-import android.app.job.JobInfo
-import android.app.job.JobParameters
-import android.app.job.JobScheduler
-import android.app.job.JobService
-import android.content.ComponentName
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +23,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -34,21 +31,19 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /*
- * نظام التحديث عن طريق Firebase (مشروع imageresizer-d0fcd) بدون أي SDK:
+ * نظام التحديث (Firebase + مثبّت داخلي):
  *
- *  - بالـ Firestore مستند وحيد  updates/imageresizer  فيه حقول:
+ *  1) عند فتح التطبيق يقرأ مستند Firestore  updates/imageresizer  (REST بدون SDK):
  *        version : نص، رقم الإصدار الجديد مثل 1.1.1   (لازم يكون أكبر من versionName بـ app/build.gradle.kts)
- *        apkUrl  : نص، رابط مباشر (https) لملف الـ APK (مثلاً رابط الـ APK من Release بـ GitHub)
+ *        apkUrl  : نص، رابط مباشر (https) لملف الـ APK
  *        notes   : نص (اختياري)، شنو الجديد
  *        size    : رقم (اختياري)، حجم الـ APK بالبايت
- *  - التطبيق يقرأ المستند عن طريق Firestore REST API (قراءة عامة، والكتابة مقفلة بالـ Rules).
- *    إذا version أكبر من الإصدار الحالي = فيه تحديث.
+ *     إذا version أكبر من الإصدار الحالي تطلع نافذة "يتوفر تحديث جديد".
+ *  2) المستخدم يضغط "تحديث الآن": ينزل الـ APK لمجلد التطبيق مع أنيميشن التنزيل.
+ *  3) المثبّت الداخلي (PackageInstaller): التطبيق ينسخ الـ APK لجلسة تثبيت ويكمّلها بنفسه بواجهته الخاصة.
+ *     أندرويد يطلب تأكيد من المستخدم (مرة وحدة على الأقل)، وبعد أول تحديث يسوّيه التطبيق بنفسه ممكن ينتقل لتحديث صامت
+ *     على أندرويد 12+ إذا النظام يسمح. بعد التثبيت الأندرويد يسكّر التطبيق ويطلع "تم التحديث" عند فتحه ثاني مرة.
  *
- *  تحديث يدوي : المستخدم يضغط فيتحقق التطبيق، ويعرض له الإصدار الجديد، والمستخدم هو اللي يضغط تنزيل ثم تثبيت.
- *  تحديث تلقائي: العمل يتم لحاله (عند فتح التطبيق + كل 6 ساعات بالخلفية عن طريق JobScheduler حق النظام): يتحقق وينزّل
- *               الـ APK ويخزنه، وأول ما يدخل المستخدم التطبيق تطلع له نافذة "التحديث جاهز" وما عليه إلا يضغط تثبيت.
- *
- *  الـ APK يتخزن في filesDir/updates ويتأكد التطبيق منه (نفس الحزمة + versionCode أعلى) قبل ما يعرضه للتثبيت.
  *  الأندرويد نفسه يرفض أي APK موقّع بمفتاح مختلف عن النسخة المثبتة (نفس imageresizer-release.jks).
  */
 
@@ -57,7 +52,6 @@ object UpdateConfig {
     const val PROJECT_ID = "imageresizer-d0fcd"
 
     const val DOC_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/updates/imageresizer"
-    const val JOB_ID = 7301
 }
 
 data class UpdateInfo(
@@ -69,7 +63,10 @@ data class UpdateInfo(
     val size: Long
 )
 
-enum class UpdateError { Network, NoRelease, Download, BadFile, Unknown }
+enum class UpdateError { Network, NoRelease, Download, BadFile, Install, Cancelled, Unknown }
+
+/** مراحل المثبّت الداخلي */
+enum class InstallPhase { Preparing, Writing, Committing, Confirm }
 
 sealed interface UpdateStatus {
     data object Idle : UpdateStatus
@@ -78,10 +75,9 @@ sealed interface UpdateStatus {
     data class Available(val info: UpdateInfo) : UpdateStatus
     data class Downloading(val info: UpdateInfo) : UpdateStatus
     data class Ready(val versionName: String, val file: File) : UpdateStatus
-    data class Failed(val error: UpdateError) : UpdateStatus
+    data class Installing(val phase: InstallPhase) : UpdateStatus
+    data class Failed(val error: UpdateError, val detail: String? = null) : UpdateStatus
 }
-
-enum class InstallResult { Started, NeedPermission, Failed }
 
 object UpdateManager {
     var status by mutableStateOf<UpdateStatus>(UpdateStatus.Idle)
@@ -91,6 +87,18 @@ object UpdateManager {
     var total by mutableLongStateOf(0L)
         private set
 
+    /** تقدّم نسخ الـ APK لجلسة التثبيت (0..1) */
+    var installProgress by mutableFloatStateOf(0f)
+        private set
+
+    /** المستخدم لازم يسمح للتطبيق بتثبيت التطبيقات (يطلب أول مرة بس) */
+    var needPermission by mutableStateOf(false)
+        private set
+
+    /** غير null إذا التطبيق انفتح بعد تحديث جديد (رقم الإصدار الجديد) */
+    var justUpdated by mutableStateOf<String?>(null)
+        private set
+
     val progress: Float
         get() = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
 
@@ -98,12 +106,16 @@ object UpdateManager {
     private val mutex = Mutex()
     private var job: Job? = null
     private var lastInfo: UpdateInfo? = null
+    private var lastReady: UpdateStatus.Ready? = null
+
+    /** true بعد ما المستخدم يضغط "تحديث الآن": بعد التنزيل يكمل للتثبيت مباشرة */
+    var userStarted = false
+        private set
     private val prompted = HashSet<String>()
 
     private val VERSION_RE = Regex("""\d+(?:\.\d+)+""")
     private val APK_RE = Regex("""ImageResizer-(\d+(?:\.\d+)+)\.apk""")
 
-    /** "ImageResizer-v1.1.1" -> "1.1.1" */
     private fun versionOf(text: String): String? = VERSION_RE.find(text)?.value
 
     private fun parts(v: String): List<Int> = v.split('.').map { it.toIntOrNull() ?: 0 }
@@ -176,77 +188,75 @@ object UpdateManager {
             ?.firstOrNull { isNewerApk(ctx, it) }
             ?.let { UpdateStatus.Ready(archiveInfo(ctx, it)?.versionName ?: "", it) }
 
+    /** إذا الإصدار الحالي أحدث من آخر إصدار شغّلناه = التطبيق انحدّث، نعرض "تم التحديث" */
+    private fun detectJustUpdated(ctx: Context) {
+        val prefs = ctx.getSharedPreferences("updater", Context.MODE_PRIVATE)
+        val last = prefs.getString("last_version", null)
+        val cur = installedVersionName(ctx)
+        if (last != null && last != cur && cmp(parts(versionOf(cur) ?: "0"), parts(versionOf(last) ?: "0")) > 0) {
+            justUpdated = cur
+        }
+        prefs.edit().putString("last_version", cur).apply()
+    }
+
     /* ------------------------------------------------------------------ */
     /*  نقاط الدخول                                                        */
     /* ------------------------------------------------------------------ */
 
-    /** عند فتح التطبيق: تنظيف، فحص إذا فيه تحديث منزّل، وتشغيل/إيقاف العمل بالخلفية حسب الوضع */
-    fun onAppStart(ctx: Context, auto: Boolean) {
+    /** عند فتح التطبيق: تنظيف، "تم التحديث" إذا انحدّث، تحديث منزّل مسبقاً، ثم الفحص من Firebase */
+    fun onAppStart(ctx: Context) {
         val app = ctx.applicationContext
-        applyMode(app, auto)
-        // كل شي بالخلفية (قراءة الـ APK المنزّل تاخذ شوية وقت)، وما نعطّل فتح التطبيق
         job = scope.launch {
             mutex.withLock {
                 safe(app, "UpdateManager.onAppStart") {
                     runCatching { cleanup(app) }
+                    detectJustUpdated(app)
                     findReady(app)?.let { status = it }
-                    if (auto) runCheck(app, true)
+                    runCheck(app)
                 }
             }
         }
     }
 
-    /** تشغيل التحديث التلقائي بالخلفية (كل 6 ساعات، يحتاج نت) أو إيقافه. JobScheduler حق النظام بدون مكتبات */
-    fun applyMode(ctx: Context, auto: Boolean) {
-        try {
-            val js = ctx.getSystemService(JobScheduler::class.java) ?: return
-            if (auto) {
-                if (js.getPendingJob(UpdateConfig.JOB_ID) != null) return
-                val info = JobInfo.Builder(UpdateConfig.JOB_ID, ComponentName(ctx, UpdateJobService::class.java))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(6L * 60L * 60L * 1000L)
-                    .setPersisted(true)
-                    .build()
-                js.schedule(info)
-            } else {
-                js.cancel(UpdateConfig.JOB_ID)
-            }
-        } catch (t: Throwable) {
-            // فشل الجدولة ما يكرّش التطبيق: يتسجل بالتقرير، والتحقق عند فتح التطبيق يبقى شغال
-            CrashLogger.log(ctx, "UpdateManager.applyMode", t)
-        }
-    }
-
-    /** يتحقق من GitHub. [autoDownload] = true ينزّل التحديث مباشرة إذا لقاه (الوضع التلقائي) */
-    fun check(ctx: Context, autoDownload: Boolean) {
+    fun check(ctx: Context) {
         if (job?.isActive == true) return
         val app = ctx.applicationContext
-        job = scope.launch { mutex.withLock { safe(app, "UpdateManager.check") { runCheck(app, autoDownload) } } }
+        job = scope.launch { mutex.withLock { safe(app, "UpdateManager.check") { runCheck(app) } } }
     }
 
-    /** يستدعيه الـ Worker (يشتغل بالخلفية حتى لو التطبيق مسكّر) */
-    suspend fun runAuto(ctx: Context) = withContext(Dispatchers.IO) {
-        val app = ctx.applicationContext
-        mutex.withLock { safe(app, "UpdateManager.runAuto") { runCheck(app, true) } }
-    }
-
-    /** المستخدم ضغط "تنزيل" (الوضع اليدوي) */
+    /** المستخدم ضغط "تحديث الآن": تنزيل ثم تثبيت تلقائي */
     fun download(ctx: Context, info: UpdateInfo) {
         if (job?.isActive == true) return
+        userStarted = true
         val app = ctx.applicationContext
         job = scope.launch { mutex.withLock { safe(app, "UpdateManager.download") { runDownload(app, info) } } }
     }
 
-    /** إعادة المحاولة بعد فشل */
-    fun retry(ctx: Context, auto: Boolean) {
-        val info = lastInfo
-        val e = (status as? UpdateStatus.Failed)?.error
-        if (info != null && (e == UpdateError.Download || e == UpdateError.BadFile)) download(ctx, info)
-        else check(ctx, auto)
+    /** تثبيت تحديث منزّل مسبقاً */
+    fun install(ctx: Context, ready: UpdateStatus.Ready) {
+        if (job?.isActive == true) return
+        userStarted = true
+        val app = ctx.applicationContext
+        job = scope.launch { mutex.withLock { safe(app, "UpdateManager.install") { beginInstall(app, ready) } } }
     }
 
-    /** true أول مرة بس لكل إصدار (حتى ما تطلع النافذة التلقائية أكثر من مرة بنفس الجلسة) */
-    fun markPrompted(version: String): Boolean = prompted.add(version)
+    /** إعادة المحاولة بعد فشل */
+    fun retry(ctx: Context) {
+        val info = lastInfo
+        val ready = lastReady
+        when ((status as? UpdateStatus.Failed)?.error) {
+            UpdateError.Download, UpdateError.BadFile -> if (info != null) download(ctx, info) else check(ctx)
+            UpdateError.Install, UpdateError.Cancelled -> if (ready != null) install(ctx, ready) else check(ctx)
+            else -> check(ctx)
+        }
+    }
+
+    fun dismissUpdated() {
+        justUpdated = null
+    }
+
+    /** true أول مرة بس لكل مفتاح (حتى ما تطلع النافذة التلقائية أكثر من مرة بنفس الجلسة) */
+    fun markPrompted(key: String): Boolean = prompted.add(key)
 
     /* ------------------------------------------------------------------ */
     /*  التحقق والتنزيل                                                    */
@@ -260,11 +270,11 @@ object UpdateManager {
             throw e
         } catch (t: Throwable) {
             CrashLogger.log(app, where, t)
-            status = UpdateStatus.Failed(UpdateError.Unknown)
+            status = UpdateStatus.Failed(UpdateError.Unknown, t.message)
         }
     }
 
-    private fun runCheck(app: Context, autoDownload: Boolean) {
+    private fun runCheck(app: Context) {
         if (status !is UpdateStatus.Ready) status = UpdateStatus.Checking
         val info = try {
             fetchLatest()
@@ -274,8 +284,7 @@ object UpdateManager {
             // رد غير متوقع من Firestore (مثل 403 = Rules غلط) نسجله بالتقرير حتى نعرف السبب
             if (t.message?.startsWith("HTTP") == true) CrashLogger.log(app, "Firestore ${t.message}", t)
             // ما فيه نت: إذا عندنا تحديث منزّل من قبل نعرضه
-            val ready = findReady(app)
-            status = ready ?: UpdateStatus.Failed(UpdateError.Network)
+            status = findReady(app) ?: UpdateStatus.Failed(UpdateError.Network)
             return
         }
         if (info == null) {
@@ -289,11 +298,7 @@ object UpdateManager {
             return
         }
         val f = apkFile(app, info.versionName)
-        if (isNewerApk(app, f)) {
-            status = UpdateStatus.Ready(info.versionName, f)
-            return
-        }
-        if (autoDownload) runDownload(app, info) else status = UpdateStatus.Available(info)
+        status = if (isNewerApk(app, f)) UpdateStatus.Ready(info.versionName, f) else UpdateStatus.Available(info)
     }
 
     private fun runDownload(app: Context, info: UpdateInfo) {
@@ -312,12 +317,14 @@ object UpdateManager {
             status = UpdateStatus.Failed(UpdateError.Download)
             return
         }
-        if (isNewerApk(app, f)) {
-            status = UpdateStatus.Ready(info.versionName, f)
-        } else {
+        if (!isNewerApk(app, f)) {
             f.delete()
             status = UpdateStatus.Failed(UpdateError.BadFile)
+            return
         }
+        val ready = UpdateStatus.Ready(info.versionName, f)
+        status = ready
+        if (userStarted) beginInstall(app, ready)
     }
 
     /** آخر إصدار منشور بمستند Firestore: null لو ما فيه مستند أو بياناته ناقصة */
@@ -413,53 +420,110 @@ object UpdateManager {
     }
 
     /* ------------------------------------------------------------------ */
-    /*  التثبيت                                                            */
+    /*  المثبّت الداخلي (PackageInstaller)                                 */
     /* ------------------------------------------------------------------ */
 
-    fun install(ctx: Context, file: File): InstallResult {
-        return try {
-            if (!ctx.packageManager.canRequestPackageInstalls()) {
-                // أول مرة: لازم المستخدم يسمح للتطبيق بتثبيت التطبيقات (صفحة إعدادات النظام)
-                ctx.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-                return InstallResult.NeedPermission
-            }
-            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", file)
-            ctx.startActivity(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun beginInstall(app: Context, ready: UpdateStatus.Ready) {
+        lastReady = ready
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            // أول مرة: لازم المستخدم يسمح للتطبيق بتثبيت التطبيقات (صفحة إعدادات النظام)
+            needPermission = true
+            status = ready
+            app.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-            InstallResult.Started
+            return
+        }
+        needPermission = false
+        runInstall(app, ready.file)
+    }
+
+    private fun runInstall(app: Context, file: File) {
+        installProgress = 0f
+        status = UpdateStatus.Installing(InstallPhase.Preparing)
+
+        val installer = app.packageManager.packageInstaller
+        // جلسات قديمة عالقة من محاولات سابقة
+        runCatching { installer.mySessions.forEach { installer.abandonSession(it.sessionId) } }
+
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(app.packageName)
+            setSize(file.length())
+            // تحديث صامت (بدون تأكيد) إذا النظام يسمح: أندرويد 12+ وبعد ما يكون هذا التطبيق هو المثبّت للنسخة الحالية
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                status = UpdateStatus.Installing(InstallPhase.Writing)
+                val len = file.length().coerceAtLeast(1L)
+                file.inputStream().use { input ->
+                    session.openWrite("base.apk", 0, file.length()).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            installProgress = (done.toFloat() / len.toFloat()).coerceIn(0f, 1f)
+                        }
+                        session.fsync(out)
+                    }
+                }
+                installProgress = 1f
+                status = UpdateStatus.Installing(InstallPhase.Committing)
+                val intent = Intent(app, InstallReceiver::class.java)
+                val pending = PendingIntent.getBroadcast(
+                    app, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                )
+                session.commit(pending.intentSender)
+            }
         } catch (t: Throwable) {
-            InstallResult.Failed
+            runCatching { installer.abandonSession(id) }
+            throw t
+        }
+    }
+
+    /* يستدعيها InstallReceiver لما النظام يرد على جلسة التثبيت */
+
+    internal fun onInstallConfirm() {
+        if (status is UpdateStatus.Installing) status = UpdateStatus.Installing(InstallPhase.Confirm)
+    }
+
+    internal fun onInstallSuccess() {
+        // عادة التطبيق ينسكّر قبل هذي النقطة لأن النظام يستبدله بالنسخة الجديدة
+        status = UpdateStatus.UpToDate
+    }
+
+    internal fun onInstallFailed(context: Context, code: Int, message: String?) {
+        if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            status = UpdateStatus.Failed(UpdateError.Cancelled)
+        } else {
+            CrashLogger.log(context, "PackageInstaller status=$code", RuntimeException(message ?: "install failed"))
+            status = UpdateStatus.Failed(UpdateError.Install, message)
         }
     }
 }
 
-/** يشتغل بالخلفية كل 6 ساعات لما يكون الوضع "تحديث تلقائي": يتحقق وينزّل التحديث ويخليه جاهز للتثبيت */
-class UpdateJobService : JobService() {
-    private var work: Job? = null
-
-    override fun onStartJob(params: JobParameters): Boolean {
-        val app = applicationContext
-        work = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                UpdateManager.runAuto(app)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                CrashLogger.log(app, "UpdateJobService", t)
+/** يستقبل نتيجة جلسة التثبيت من النظام */
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (val code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                // النظام يحتاج تأكيد المستخدم: نفتح نافذة التأكيد حقته
+                val confirm: Intent? =
+                    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                UpdateManager.onInstallConfirm()
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(confirm) }
+                }
             }
-            jobFinished(params, false)
+            PackageInstaller.STATUS_SUCCESS -> UpdateManager.onInstallSuccess()
+            else -> UpdateManager.onInstallFailed(context, code, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
         }
-        return true   // الشغل مستمر بالخلفية
-    }
-
-    override fun onStopJob(params: JobParameters): Boolean {
-        work?.cancel()
-        return true   // النظام يعيد جدولته
     }
 }

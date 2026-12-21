@@ -95,6 +95,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xezn.imageresizer.anim.Cascade
 import com.xezn.imageresizer.anim.POWER4_OUT
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -114,7 +116,7 @@ import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 
 /* ------------------------------------------------------------------ */
-/*  تبويب "خلفية": إزالة الخلفية عبر السيرفر (FastAPI + rembg/BiRefNet) */
+/*  تبويب "خلفية": إزالة الخلفية على الجهاز (PP-Matting + MODNet)        */
 /*  تصميمه مقصود يكون مختلف عن باقي الواجهات: منصّة كبيرة بشكل ورقة     */
 /*  (زوايا غير متماثلة) وشبكة الشفافية، ومنزلق قبل/بعد، وماسح ضوئي.     */
 /* ------------------------------------------------------------------ */
@@ -141,6 +143,7 @@ private class BgState {
     var swatch by mutableIntStateOf(0)          // 0 = شفاف
     var wipe by mutableFloatStateOf(0.5f)       // نسبة الجزء الظاهر من الصورة الأصلية (من اليسار)
     var tookMs by mutableLongStateOf(0L)
+    var engine by mutableStateOf("")
     var error by mutableStateOf<String?>(null)
     var savedMsg by mutableStateOf<String?>(null)
     var urlOpen by mutableStateOf(false)
@@ -148,7 +151,10 @@ private class BgState {
 
 private val bgSession = BgState()
 
-private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long)
+// المعالجة (والتنزيل) تكمل حتى لو المستخدم تنقّل لتبويب ثاني
+private val bgJobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+private class BgResult(val bytes: ByteArray, val bitmap: Bitmap, val ms: Long, val engine: String)
 
 /**
  * إزالة الخلفية على الجهاز نفسه بـ ML Kit (بدون سيرفر وبدون إنترنت بعد أول مرة).
@@ -159,26 +165,51 @@ private object BgSegmenter {
     fun run(ctx: Context, uri: Uri): BgResult {
         val start = System.currentTimeMillis()
         val src = ImageUtils.decodeFull(ctx, uri, 4_000_000L)
+
+        fun done(mask: FloatBuffer, soft: Boolean, engine: String): BgResult {
+            val fg = refineCutout(src, mask, soft)
+            val bos = ByteArrayOutputStream()
+            fg.compress(Bitmap.CompressFormat.PNG, 100, bos)
+            return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start, engine)
+        }
+
+        // 1) PP-Matting + MODNet
+        val matte = try {
+            MatteEngine.run(ctx, src)
+        } catch (t: Throwable) {
+            null
+        }
+        if (matte != null) {
+            // النماذج مدربة على الأشخاص: إذا ML Kit شايف شي مختلف كلياً (منتج، حيوان...) ناخذ رأيه
+            val check = runCatching { mlKitMask(src, 1) }.getOrNull()
+            return if (check == null || MatteEngine.agreement(matte.alpha, check) >= 0.6f) {
+                done(matte.alpha, true, matte.engine)
+            } else {
+                done(check, false, "ML Kit")
+            }
+        }
+
+        // 2) الاحتياطي: ML Kit
+        return done(mlKitMask(src, 16), false, "ML Kit")
+    }
+
+    private fun mlKitMask(src: Bitmap, attempts: Int): FloatBuffer {
         val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
         val segmenter = SubjectSegmentation.getClient(options)
         var lastMsg = ""
         try {
-            for (attempt in 0..15) {
+            for (attempt in 0 until attempts) {
                 try {
                     val result = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)))
-                    val mask = result.foregroundConfidenceMask
+                    return result.foregroundConfidenceMask
                         ?: throw IOException(tr("ما لقيت شي بالصورة", "No subject found"))
-                    val fg = refineCutout(src, mask)
-                    val bos = ByteArrayOutputStream()
-                    fg.compress(Bitmap.CompressFormat.PNG, 100, bos)
-                    return BgResult(bos.toByteArray(), fg, System.currentTimeMillis() - start)
                 } catch (e: Exception) {
                     val cause: Throwable = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
                     lastMsg = cause.message ?: ""
                     val m = lastMsg.lowercase()
                     // أول مرة: النموذج ينحمّل من خدمات Google، ننتظر ونعيد المحاولة
                     if (m.contains("module") || m.contains("download")) {
-                        Thread.sleep(3000)
+                        if (attempt < attempts - 1) Thread.sleep(3000)
                     } else {
                         throw cause
                     }
@@ -196,7 +227,7 @@ private object BgSegmenter {
      * 2) ننحف الحافة بكسل (أو 2 للصور الكبيرة) ونعمل لها نعومة خفيفة.
      * 3) نبدّل لون بكسلات الحافة بلون الشخص من الداخل (تنظيف التلوّث اللوني) فما تبقى حواف بيضاء.
      */
-    private fun refineCutout(src: Bitmap, mask: FloatBuffer): Bitmap {
+    private fun refineCutout(src: Bitmap, mask: FloatBuffer, soft: Boolean): Bitmap {
         val w = src.width
         val h = src.height
         val n = w * h
@@ -204,23 +235,26 @@ private object BgSegmenter {
         if (mask.remaining() < n) throw IOException(tr("قناع غير صالح", "Invalid mask"))
 
         // 1) شدّ القناع
-        val lo = 0.35f
-        val hi = 0.85f
+        // soft = قناع matting: نحافظ على الشفافية الجزئية (الشعر) وما ننحف الحافة
+        val lo = if (soft) 0.03f else 0.35f
+        val hi = if (soft) 0.97f else 0.85f
         var a = ByteArray(n)
         for (i in 0 until n) {
             val m = mask.get()
             val t = ((m - lo) / (hi - lo)).coerceIn(0f, 1f)
-            val sm = t * t * (3f - 2f * t)
+            val sm = if (soft) t else t * t * (3f - 2f * t)
             a[i] = (sm * 255f + 0.5f).toInt().toByte()
         }
 
         // 2) تنحيف + نعومة
-        val r = if (max(w, h) > 2000) 2 else 1
-        var tmp = ByteArray(n)
-        minPass(a, tmp, w, h, r, true)
-        minPass(tmp, a, w, h, r, false)
-        boxPass(a, tmp, w, h, 1, true)
-        boxPass(tmp, a, w, h, 1, false)
+        if (!soft) {
+            val r = if (max(w, h) > 2000) 2 else 1
+            var tmp = ByteArray(n)
+            minPass(a, tmp, w, h, r, true)
+            minPass(tmp, a, w, h, r, false)
+            boxPass(a, tmp, w, h, 1, true)
+            boxPass(tmp, a, w, h, 1, false)
+        }
 
         // 3) تنظيف لون الحواف
         val px = IntArray(n)
@@ -440,13 +474,17 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     fun runRemove() {
         val img = st.image ?: return
         if (st.busy) return
-        scope.launch {
-            st.busy = true
-            st.error = null
-            st.savedMsg = null
-            val r = withContext(Dispatchers.IO) { runCatching { BgSegmenter.run(ctx, img.uri) } }
+        st.busy = true
+        st.error = null
+        st.savedMsg = null
+        val app = ctx.applicationContext
+        bgJobs.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { BgSegmenter.run(app, img.uri) } }
             st.busy = false
+            // المستخدم اختار صورة ثانية أثناء المعالجة: ما نركّب النتيجة القديمة عليها
+            if (st.image !== img) return@launch
             r.onSuccess {
+                st.engine = it.engine
                 st.resultBytes = it.bytes
                 st.tookMs = it.ms
                 st.result = it.bitmap
@@ -521,8 +559,8 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
                 val secs = String.format(java.util.Locale.US, "%.1f", st.tookMs / 1000.0)
                 Text(
                     tr(
-                        "النتيجة: PNG شفاف • \u2066${formatBytes(bytes)}\u2069 • \u2066$secs\u2069 ث",
-                        "Result: transparent PNG • ${formatBytes(bytes)} • ${secs}s"
+                        "النتيجة: PNG شفاف • \u2066${formatBytes(bytes)}\u2069 • \u2066$secs\u2069 ث • \u2066${st.engine}\u2069",
+                        "Result: transparent PNG • ${formatBytes(bytes)} • ${secs}s • ${st.engine}"
                     ),
                     color = ui.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
@@ -748,7 +786,7 @@ private fun BgStage(ui: UiCtx, st: BgState, busySec: Int, onPick: () -> Unit) {
                     if (st.busy) {
                         BgScanOverlay(ui.accent)
                         BgChip(
-                            tr("جارٍ إزالة الخلفية... $busySec ث", "Removing background... ${busySec}s"),
+                            MatteModels.status ?: tr("جارٍ إزالة الخلفية... $busySec ث", "Removing background... ${busySec}s"),
                             Color.Black.copy(alpha = 0.6f),
                             Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)
                         )
