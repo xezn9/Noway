@@ -84,6 +84,60 @@ private fun smartSelect(d: EditData, pts: List<Offset>, r: Float): IntArray {
     return IntArray(tail) { (t + queue[it] / bw) * d.w + l + queue[it] % bw }
 }
 
+/** ينظف حواف التحديد: الاقتصاص يتوسع شوية حتى ما يبقى خط، والاستعادة تنكمش من جهة الخلفية */
+private fun clean(d: EditData, sel: IntArray, add: Boolean): Pair<IntArray, IntArray> {
+    if (sel.isEmpty()) return sel to sel
+    val e = maxOf(3, maxOf(d.w, d.h) / 320)
+    var l = d.w; var t = d.h; var r = 0; var b = 0
+    for (i in sel) {
+        val x = i % d.w; val y = i / d.w
+        l = minOf(l, x); r = maxOf(r, x); t = minOf(t, y); b = maxOf(b, y)
+    }
+    l = maxOf(0, l - e - 2); t = maxOf(0, t - e - 2)
+    r = minOf(d.w - 1, r + e + 2); b = minOf(d.h - 1, b + e + 2)
+    val bw = r - l + 1; val bh = b - t + 1
+    fun global(i: Int) = (t + i / bw) * d.w + l + i % bw
+    val picked = BooleanArray(bw * bh)
+    for (i in sel) picked[(i / d.w - t) * bw + i % d.w - l] = true
+    var m = BooleanArray(bw * bh) { picked[it] || (add && (d.px[global(it)] ushr 24) > 200) }
+
+    val rad = if (add) e / 2 else e
+    for (horizontal in listOf(true, false)) {
+        val from = m
+        m = BooleanArray(bw * bh) { i ->
+            val x = i % bw; val y = i / bw
+            var hit = add
+            for (k in -rad..rad) {
+                val xx = if (horizontal) x + k else x
+                val yy = if (horizontal) y else y + k
+                if (xx in 0 until bw && yy in 0 until bh && from[yy * bw + xx] == !add) { hit = !add; break }
+            }
+            hit
+        }
+    }
+    if (add) for (i in m.indices) m[i] = m[i] && picked[i]
+
+    val idx = IntArray(bw * bh)
+    val values = IntArray(bw * bh)
+    var n = 0
+    for (i in m.indices) {
+        val x = i % bw; val y = i / bw
+        var c = 0
+        for (yy in y - 1..y + 1) for (xx in x - 1..x + 1)
+            if (xx in 0 until bw && yy in 0 until bh && m[yy * bw + xx]) c++
+        val cov = c * 255 / 9
+        if (cov == 0) continue
+        val g = global(i)
+        val now = d.px[g] ushr 24
+        val alpha = if (add) maxOf(now, cov) else minOf(now, 255 - cov)
+        if (alpha == now) continue
+        idx[n] = g
+        values[n] = ((if (add) d.src[g] else d.px[g]) and 0xFFFFFF) or (alpha shl 24)
+        n++
+    }
+    return idx.copyOf(n) to values.copyOf(n)
+}
+
 @Composable
 fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, onDone: (Bitmap, ByteArray) -> Unit) {
     val ctx = LocalContext.current
@@ -116,39 +170,26 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
     fun apply(d: EditData, pts: List<Offset>, r: Float, add: Boolean) {
         busy = true
         scope.launch {
-            info = if (smart) tr("جارٍ التعرف... (أول مرة ينزل الموديل)", "Recognizing... (first run downloads the model)") else ""
+            info = if (smart) tr("جارٍ التعرف...", "Recognizing...") else ""
             var error = ""
-            val found = if (!smart) null else withContext(Dispatchers.IO) {
+            val obj = if (!smart) null else withContext(Dispatchers.IO) {
                 runCatching {
                     val mask = SmartObject.select(ctx, d.src, d.w, d.h, pts)
                     var idx = IntArray(d.w * d.h)
-                    var values = IntArray(d.w * d.h)
                     var n = 0
-                    for (i in 0 until d.w * d.h) {
-                        val a = (((mask.get(i) - 0.3f) / 0.4f).coerceIn(0f, 1f) * 255).toInt()
-                        if (a == 0) continue
-                        val now = d.px[i] ushr 24
-                        val v = if (add) {
-                            if (a <= now) continue
-                            (d.src[i] and 0xFFFFFF) or (a shl 24)
-                        } else {
-                            if (255 - a >= now) continue
-                            (d.px[i] and 0xFFFFFF) or ((255 - a) shl 24)
-                        }
-                        idx[n] = i; values[n] = v; n++
-                    }
-                    idx = idx.copyOf(n); values = values.copyOf(n)
-                    val name = if (n > 0) SmartObject.name(d.src, d.w, idx) else null
-                    Triple(idx, values, name)
+                    for (i in 0 until d.w * d.h) if (mask.get(i) > 0.5f) idx[n++] = i
+                    idx = idx.copyOf(n)
+                    idx to (if (n > 0) SmartObject.name(d.src, d.w, idx) else null)
                 }.onFailure { e -> error = generateSequence(e) { it.cause }.last().toString().take(220) }.getOrNull()
             }
-            val sel = found?.first ?: withContext(Dispatchers.Default) { smartSelect(d, pts, r) }
-            val values = found?.second ?: IntArray(sel.size) { if (add) d.src[sel[it]] else 0 }
+            val (sel, values) = withContext(Dispatchers.Default) {
+                clean(d, obj?.first ?: smartSelect(d, pts, r), add)
+            }
             info = when {
                 !smart -> ""
-                found == null -> tr("الموديل ما اشتغل، استعملت اليدوي\n$error", "Model failed, used manual\n$error")
+                obj == null -> tr("الموديل ما اشتغل، استعملت اليدوي\n$error", "Model failed, used manual\n$error")
                 sel.isEmpty() -> tr("ماكو شي يتغير هنا", "Nothing to change here")
-                else -> found.third?.let { tr("تعرفت على: $it", "Recognized: $it") } ?: tr("تحدد الشي", "Object selected")
+                else -> obj.second?.let { tr("تعرفت على: $it", "Recognized: $it") } ?: tr("تحدد الشي", "Object selected")
             }
             // نعرض الجزء الي تعرف عليه التطبيق قبل تطبيقه
             val tint = if (add) 0x8834C759.toInt() else 0x88FF453A.toInt()

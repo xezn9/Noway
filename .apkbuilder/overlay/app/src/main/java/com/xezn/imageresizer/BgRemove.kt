@@ -192,7 +192,7 @@ private object BgSegmenter {
             val check = if (matte.trusted) null else runCatching { subjectMask(1) }.getOrNull()
             return if (check == null || MatteEngine.agreement(matte.alpha, check) >= 0.6f) {
                 // نسد الثقوب: الي ML Kit متأكد منه إنه من الشخص ما ينمسح
-                if (check != null) keepSubject(matte.alpha, check)
+                if (check != null) keepSubject(matte.alpha, check, src.width)
                 done(matte.alpha, true, matte.engine)
             } else {
                 done(check, false, "ML Kit")
@@ -237,9 +237,14 @@ private object BgSegmenter {
      * 2) ننحف الحافة بكسل (أو 2 للصور الكبيرة) ونعمل لها نعومة خفيفة.
      * 3) نبدّل لون بكسلات الحافة بلون الشخص من الداخل (تنظيف التلوّث اللوني) فما تبقى حواف بيضاء.
      */
-    private fun keepSubject(alpha: FloatBuffer, subject: FloatBuffer) {
+    private fun keepSubject(alpha: FloatBuffer, subject: FloatBuffer, w: Int) {
         for (i in 0 until minOf(alpha.capacity(), subject.capacity())) {
-            val s = ((subject.get(i) - 0.85f) / 0.1f).coerceIn(0f, 1f)
+            // من الداخل فقط (6 بكسل عن الحافة) حتى ما يضيف حافة من الخلفية
+            var low = subject.get(i)
+            for (j in intArrayOf(i - 6, i + 6, i - 6 * w, i + 6 * w)) {
+                if (j >= 0 && j < subject.capacity()) low = minOf(low, subject.get(j))
+            }
+            val s = ((low - 0.85f) / 0.1f).coerceIn(0f, 1f)
             if (s > alpha.get(i)) alpha.put(i, s)
         }
     }
@@ -253,7 +258,7 @@ private object BgSegmenter {
 
         // 1) شدّ القناع
         // soft = قناع matting: نحافظ على الشفافية الجزئية (الشعر) وما ننحف الحافة
-        val lo = if (soft) 0.03f else 0.35f
+        val lo = if (soft) 0.15f else 0.35f
         val hi = if (soft) 0.97f else 0.85f
         var a = ByteArray(n)
         for (i in 0 until n) {
@@ -264,8 +269,8 @@ private object BgSegmenter {
         }
 
         // 2) تنحيف + نعومة
-        if (!soft) {
-            val r = if (max(w, h) > 2000) 2 else 1
+        run {
+            val r = if (max(w, h) > 1000) 2 else 1
             var tmp = ByteArray(n)
             minPass(a, tmp, w, h, r, true)
             minPass(tmp, a, w, h, r, false)
@@ -277,10 +282,15 @@ private object BgSegmenter {
         val px = IntArray(n)
         src.getPixels(px, 0, w, 0, 0, w, h)
         val state = ByteArray(n)   // 1 = لون موثوق، 0 = غير معروف، 2 = انملى بهذي الجولة
+        // اللون الموثوق ينأخذ من داخل الشخص، مو من الحافة (حتى تختفي الهالة البيضاء)
+        val core = ByteArray(n)
+        val t2 = ByteArray(n)
+        minPass(a, t2, w, h, 3, true)
+        minPass(t2, core, w, h, 3, false)
         for (i in 0 until n) {
-            if ((a[i].toInt() and 0xFF) >= 245) state[i] = 1
+            if ((core[i].toInt() and 0xFF) >= 245) state[i] = 1
         }
-        for (pass in 0 until 5) {
+        for (pass in 0 until 8) {
             for (y in 0 until h) {
                 val row = y * w
                 for (x in 0 until w) {
