@@ -29,3 +29,7 @@
 -keep class com.google.protobuf.** { *; }
 -dontwarn com.google.mediapipe.**
 -dontwarn com.google.protobuf.**
+
+# MediaPipe يسجل بـ Flogger، وإذا R8 غيّره يفشل تشغيل الكلاس Graph
+-keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.common.flogger.**

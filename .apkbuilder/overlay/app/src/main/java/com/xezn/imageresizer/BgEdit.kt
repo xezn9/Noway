@@ -140,7 +140,7 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
                     idx = idx.copyOf(n); values = values.copyOf(n)
                     val name = if (n > 0) SmartObject.name(d.src, d.w, idx) else null
                     Triple(idx, values, name)
-                }.onFailure { error = it.toString().take(200) }.getOrNull()
+                }.onFailure { e -> error = generateSequence(e) { it.cause }.last().toString().take(220) }.getOrNull()
             }
             val sel = found?.first ?: withContext(Dispatchers.Default) { smartSelect(d, pts, r) }
             val values = found?.second ?: IntArray(sel.size) { if (add) d.src[sel[it]] else 0 }
