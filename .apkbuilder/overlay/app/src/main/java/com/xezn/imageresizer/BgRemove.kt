@@ -2,6 +2,9 @@
 
 package com.xezn.imageresizer
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.CircularProgressIndicator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -130,7 +133,7 @@ private val BgGreen = Color(0xFF30D158)
 private val BgGray = Color(0xFF636366)
 
 /** شكل المنصّة: زوايا كبيرة بقطرين متقابلين وصغيرة بالباقي (غير متماثلة) */
-private val StageShape = RoundedCornerShape(32.dp)
+private val StageShape = RoundedCornerShape(22.dp)
 
 /** حالة الواجهة تبقى حية حتى لو تنقّل المستخدم بين التبويبات (ما تضيع النتيجة) */
 private class BgState {
@@ -443,7 +446,6 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
     val scope = rememberCoroutineScope()
     val st = bgSession
     val gallery = LocalGallery.current
-    val c = remember { Cascade(revealBase) }
     val scroll = rememberScrollState()
 
     // عدّاد الثواني أثناء المعالجة
@@ -556,49 +558,68 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(scroll)
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 130.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Column(Modifier.bgRise(c).padding(horizontal = 4.dp)) {
-            Text(tr("خلفية", "Background"), color = ui.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text(
-                if (img == null) tr("اختار صورة حتى نشيل خلفيتها", "Pick a photo to remove its background")
-                else "\u2066${img.origW} × ${img.origH}\u2069" + if (result != null) "  •  \u2066${formatBytes(st.resultBytes?.size?.toLong() ?: 0L)}\u2069" else "",
-                color = ui.subText, fontSize = 13.sp
-            )
+    Box(Modifier.fillMaxSize()) {
+        Crossfade(targetState = img, animationSpec = tween(500), label = "cutBg") { shownImg ->
+            if (shownImg != null) FormatBackdropImage(shownImg, ui.dark, scroll)
         }
-        Box(Modifier.fillMaxWidth().bgRise(c, 40.dp)) { BgStage(ui, st, busySec) { openPicker() } }
+        ScreenColumn(revealBase, scroll) { c ->
+            Title(ui, c, tr("خلفية", "Background"), tr("شيل خلفية الصورة بضغطة", "Remove a photo's background in one tap"))
 
-        if (result != null) {
             Column(
-                Modifier.fillMaxWidth().bgRise(c).clip(RoundedCornerShape(26.dp)).background(ui.cardBg).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxWidth().rise(c).clip(RoundedCornerShape(36.dp)).background(ui.cardBg).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(tr("لون الخلفية", "Background color"), color = ui.subText, fontSize = 12.sp)
-                BgSwatchRow(ui, st.swatch) { st.swatch = it }
+                BgStage(ui, st, busySec) { openPicker() }
+                if (img != null) Text("\u2066${img.origW} × ${img.origH}\u2069", color = ui.subText, fontSize = 13.sp)
             }
-        }
 
-        Row(Modifier.fillMaxWidth().bgRise(c), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val one = Modifier.weight(1f)
-            when {
-                img == null -> LabeledTile(StudioIcons.Photo, tr("اختيار صورة", "Choose photo"), ui.accent, Color.White, one, busy = st.loading) { openPicker() }
-                result == null -> {
-                    LabeledTile(StudioIcons.Photo, tr("تغيير الصورة", "Change"), ui.cardBg, ui.text, one, enabled = !st.busy) { openPicker() }
-                    LabeledTile(StudioIcons.Cut, tr("إزالة الخلفية", "Remove"), ui.accent, Color.White, Modifier.weight(2f), busy = st.busy || st.loading) { runRemove() }
-                }
-                else -> {
-                    LabeledTile(StudioIcons.Photo, tr("صورة ثانية", "Another"), ui.cardBg, ui.text, one, enabled = !st.saving) { openPicker() }
-                    LabeledTile(StudioIcons.Brush, tr("تعديل القص", "Edit"), ui.cardBg, ui.accent, one) { editing = true }
-                    LabeledTile(StudioIcons.Save, tr("حفظ PNG", "Save PNG"), ui.accent, Color.White, one, busy = st.saving) { save() }
+            val busy = st.busy || st.loading || st.saving
+            Box(Modifier.rise(c)) {
+                GlassButtonContent(
+                    ui = ui, modifier = Modifier.fillMaxWidth().height(56.dp), enabled = !busy,
+                    onClick = { if (img == null) openPicker() else if (result == null) runRemove() else save() }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        else AppIcon(if (img == null) R.drawable.ic_row_photo else if (result == null) R.drawable.ic_row_cut else R.drawable.ic_row_save, 20.dp)
+                        Text(
+                            when {
+                                img == null -> tr("اختيار صورة", "Choose photo")
+                                st.busy -> tr("جارٍ الإزالة...", "Removing...")
+                                result == null -> tr("إزالة الخلفية", "Remove background")
+                                else -> tr("حفظ PNG", "Save PNG")
+                            },
+                            color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
+
+            if (result != null) {
+                Box(Modifier.rise(c)) {
+                    IosGroup(ui) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(tr("لون الخلفية", "Background color"), color = ui.text, fontSize = 17.sp)
+                            BgSwatchRow(ui, st.swatch) { st.swatch = it }
+                        }
+                    }
+                }
+            }
+
+            if (img != null) {
+                Box(Modifier.rise(c)) {
+                    IosGroup(ui) {
+                        if (result != null) {
+                            IosRow(ui, tr("تعديل القص", "Edit cutout"), icon = R.drawable.ic_row_brush, iconBg = Color(0xFF8B5CF6), onClick = { editing = true }) { IosChevron(ui) }
+                            IosDivider(ui)
+                        }
+                        IosRow(ui, tr("تغيير الصورة", "Change photo"), icon = R.drawable.ic_row_photo, iconBg = BgGreen, onClick = { if (!st.busy && !st.saving) openPicker() }) { IosChevron(ui) }
+                    }
+                }
+            }
+            st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
+            st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
         }
-        st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }
-        st.savedMsg?.let { Text(it, color = BgGreen, fontSize = 13.sp) }
     }
 }
 
@@ -636,7 +657,7 @@ private fun BgStage(ui: UiCtx, st: BgState, busySec: Int, onPick: () -> Unit) {
     val img = st.image
     val result = st.result
     val ratioTarget = if (img != null) {
-        (img.preview.width.toFloat() / img.preview.height).coerceIn(0.85f, 1.45f)
+        (img.preview.width.toFloat() / img.preview.height).coerceIn(0.5f, 2f)
     } else 0.9f
     val ratio by animateFloatAsState(
         targetValue = ratioTarget,
@@ -650,15 +671,15 @@ private fun BgStage(ui: UiCtx, st: BgState, busySec: Int, onPick: () -> Unit) {
     )
     val borderBrush = Brush.linearGradient(
         listOf(
-            ui.accent.copy(alpha = 0.35f + 0.6f * glow),
-            ui.accent.copy(alpha = 0.05f),
-            ui.accent.copy(alpha = 0.30f + 0.5f * glow)
+            ui.accent.copy(alpha = glow),
+            ui.accent.copy(alpha = 0.2f * glow),
+            ui.accent.copy(alpha = glow)
         )
     )
 
     Box(
         Modifier
-            .fillMaxWidth()
+            .heightIn(max = 400.dp)
             .aspectRatio(ratio)
             .clip(StageShape)
             .background(if (ui.dark) Color(0xFF0E0E11) else Color(0xFFEDEDF2))

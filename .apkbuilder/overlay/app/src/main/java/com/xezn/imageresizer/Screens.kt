@@ -161,7 +161,7 @@ private fun toast(ctx: Context, msg: String) {
  * كل عنصر ياخذ دوره من الـ Cascade فيطلع بعد اللي قبله.
  */
 @Composable
-private fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
+internal fun Modifier.rise(c: Cascade, dy: Dp = 22.dp): Modifier {
     // بعد تبديل الواجهة بزر "تعديل" الواجهة كلها تطلع من الزر مرة وحدة، فما نحتاج ظهور العناصر بالتتابع
     if (LocalRiseInstant.current) return this
     val delayMs = remember { c.take() }
@@ -186,7 +186,7 @@ private object NoFling : FlingBehavior {
  * فالمحتوى يمر تحت الشريطين بدل ما ينقص عند حافتهم.
  */
 @Composable
-private fun ScreenColumn(
+internal fun ScreenColumn(
     revealBase: Int,
     scrollState: ScrollState = rememberScrollState(),
     fling: FlingBehavior? = null,
@@ -217,7 +217,7 @@ private const val TITLE_STAGGER_MS = 40
  * والوصف تحته ثابت بدون حركة. العنوان يحجز مكانه بالـ Cascade مثل باقي عناصر الصفحة.
  */
 @Composable
-private fun Title(ui: UiCtx, c: Cascade, title: String, subtitle: String) {
+internal fun Title(ui: UiCtx, c: Cascade, title: String, subtitle: String) {
     val d = remember { c.take() }
     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SplitTitle(
@@ -1518,7 +1518,7 @@ private fun FormatResultCard(ui: UiCtx, image: LoadedImage, res: ConvertResult) 
  * وتتحرك مع التمرير مثل رأس الصفحة.
  */
 @Composable
-private fun FormatBackdropImage(image: LoadedImage, dark: Boolean, scroll: ScrollState) {
+internal fun FormatBackdropImage(image: LoadedImage, dark: Boolean, scroll: ScrollState) {
     Image(
         bitmap = image.preview.asImageBitmap(),
         contentDescription = null,

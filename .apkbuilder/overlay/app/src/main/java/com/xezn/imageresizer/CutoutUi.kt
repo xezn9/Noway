@@ -37,22 +37,6 @@ private fun Modifier.springPress(enabled: Boolean, onClick: () -> Unit): Modifie
         .clickable(source, null, enabled = enabled, onClick = onClick)
 }
 
-/** زر: أيقونة وتحتها اسمه */
-@Composable
-fun LabeledTile(
-    icon: String, label: String, bg: Color, fg: Color, modifier: Modifier = Modifier,
-    enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit
-) {
-    Column(
-        modifier.springPress(enabled && !busy, onClick).clip(RoundedCornerShape(26.dp)).background(bg).height(82.dp),
-        Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(26.dp), color = fg, strokeWidth = 2.5.dp)
-        else LineIcon(icon, fg, 26.dp)
-        Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
 /** كبسولة: أيقونة وجنبها اسمها */
 @Composable
 fun CapsuleButton(icon: String, label: String, bg: Color, fg: Color, enabled: Boolean = true, onClick: () -> Unit) {
