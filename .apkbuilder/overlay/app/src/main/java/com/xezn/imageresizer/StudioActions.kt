@@ -17,10 +17,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** ألوان المحرر الخاصة (مختلفة عن باقي الواجهات). */
-val StudioPink = Color(0xFFFF4D8D)
-val StudioViolet = Color(0xFF7C5CFF)
-val StudioBrush = Brush.linearGradient(listOf(StudioPink, StudioViolet))
+/** سطح زجاجي هادئ: تعبئة خفيفة مع حافة مضيئة من الأعلى. */
+fun Modifier.studioGlass(ui: UiCtx, shape: Shape): Modifier = clip(shape)
+    .background(ui.text.copy(alpha = .07f))
+    .border(0.8.dp, Brush.verticalGradient(listOf(ui.text.copy(alpha = .22f), ui.text.copy(alpha = .04f))), shape)
 
 @Composable
 private fun PressTile(modifier: Modifier, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
@@ -30,50 +30,29 @@ private fun PressTile(modifier: Modifier, onClick: () -> Unit, content: @Composa
     Box(Modifier.scale(s).then(modifier).clickable(src, null, onClick = onClick), content = content)
 }
 
-/** أزرار الواجهة: بطاقة كبيرة للمحرر، وتحتها مربعين للقص وتغيير الصورة. */
+/** أزرار الواجهة: كبسولة رئيسية للمحرر وتحتها كبسولتين زجاجيتين، بلون واحد. */
 @Composable
 fun StudioActions(ui: UiCtx, hasResult: Boolean, onStudio: () -> Unit, onCut: () -> Unit, onPhoto: () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hasResult) {
-            val hero = RoundedCornerShape(topStart = 40.dp, topEnd = 14.dp, bottomEnd = 40.dp, bottomStart = 14.dp)
-            PressTile(Modifier.fillMaxWidth().height(108.dp).clip(hero)
-                .background(Brush.linearGradient(listOf(StudioPink, StudioViolet, Color(0xFF2BB8FF)))), onStudio) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(tr("المحرر", "Editor"), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text(tr("خلفيات وفلاتر وألوان", "Backgrounds, filters and colors"), color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
-                    }
-                    Box(Modifier.size(58.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_row_brush), null, Modifier.size(28.dp), tint = Color.White)
-                    }
-                }
-            }
+            val solid = if (ui.dark) Color.White else Color.Black
+            val on = if (ui.dark) Color.Black else Color.White
+            Capsule(tr("المحرر", "Editor"), R.drawable.ic_row_brush, on, Modifier.fillMaxWidth().clip(CircleShape).background(solid), onStudio)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (hasResult) Tile(ui, tr("تعديل القص", "Edit cutout"), R.drawable.ic_row_brush, StudioViolet, true, Modifier.weight(1f), onCut)
-            Tile(ui, tr("تغيير الصورة", "Change photo"), R.drawable.ic_row_photo, Color(0xFF22C58B), false, Modifier.weight(1f), onPhoto)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val glass = Modifier.weight(1f).studioGlass(ui, CircleShape)
+            if (hasResult) Capsule(tr("تعديل القص", "Edit cutout"), R.drawable.ic_row_brush, ui.text, glass, onCut)
+            Capsule(tr("تغيير الصورة", "Change photo"), R.drawable.ic_row_photo, ui.text, glass, onPhoto)
         }
     }
 }
 
 @Composable
-private fun Tile(ui: UiCtx, title: String, icon: Int, tint: Color, dashed: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(28.dp)
-    PressTile(modifier.height(112.dp).clip(shape).background(tint.copy(alpha = .14f)).drawWithContent {
-        drawContent()
-        val inset = 7.dp.toPx()
-        // إطار متقطع للقص (مثل خط المقص)، ومتصل لتغيير الصورة
-        drawRoundRect(
-            tint.copy(alpha = .8f), topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-            size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
-            cornerRadius = CornerRadius(22.dp.toPx()),
-            style = Stroke(1.5.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())) else null)
-        )
-    }, onClick) {
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(painterResource(icon), null, Modifier.size(30.dp), tint = tint)
-            Spacer(Modifier.height(10.dp))
-            Text(title, color = ui.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+private fun Capsule(title: String, icon: Int, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    PressTile(modifier.height(58.dp), onClick) {
+        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(21.dp), tint = tint)
+            Text(title, color = tint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }

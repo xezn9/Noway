@@ -7,7 +7,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.*
@@ -111,10 +110,10 @@ private fun compose(cut: Bitmap, mode: Int, color: Int, bg: Bitmap?, w: Int, h: 
 }
 
 @Composable
-private fun Chip(ui: UiCtx, text: String, on: Boolean, onClick: () -> Unit) = BasicText(
-    text, Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) StudioBrush else SolidColor(ui.text.copy(alpha = .09f)))
-        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-    style = TextStyle(if (on) Color.White else ui.text, 14.sp, FontWeight.SemiBold)
+private fun Chip(ui: UiCtx, text: String, on: Boolean, fill: Color? = null, onClick: () -> Unit) = BasicText(
+    text, Modifier.clip(CircleShape).background(fill ?: if (on) ui.text else ui.text.copy(alpha = .08f))
+        .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+    style = TextStyle(if (fill != null) Color.White else if (!on) ui.text else if (ui.dark) Color.Black else Color.White, 14.sp, FontWeight.SemiBold)
 )
 
 private val ICONS = listOf("photo", "camera.filters", "plusminus.circle", "sun.max", "moon", "sun.min",
@@ -187,7 +186,7 @@ private fun Swatches(ui: UiCtx, colors: List<Int>, selected: Int?, onPick: (Int)
         colors.forEach { c ->
             val on = c == selected
             Box(Modifier.size(38.dp).clip(CircleShape)
-                .border(if (on) 2.5.dp else 1.dp, if (on) StudioViolet else ui.text.copy(alpha = .2f), CircleShape)
+                .border(if (on) 2.5.dp else 1.dp, if (on) ui.text else ui.text.copy(alpha = .2f), CircleShape)
                 .clickable { onPick(c) }.padding(if (on) 5.dp else 1.dp).clip(CircleShape).background(Color(c)))
         }
     }
@@ -229,7 +228,7 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
             FILTERS.indices.map { process(t, Fx(filter = it)).asImageBitmap() }
         }
     }
-    val panel = if (ui.dark) Color(0xFF17112A) else Color.White
+    val panel = if (ui.dark) Color(0xFF151517) else Color.White
     val glass = rememberCanvasBackdrop { drawRect(panel) }
 
     // تحويل لمسة الشاشة إلى بكسل داخل الصورة
@@ -243,13 +242,13 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(if (ui.dark) listOf(Color(0xFF231447), Color(0xFF07050D)) else listOf(Color(0xFFEDE6FF), Color(0xFFFFF5F9)))).systemBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().background(if (ui.dark) Color.Black else Color(0xFFF2F2F7)).systemBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(ui.text.copy(alpha = .08f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(42.dp).studioGlass(ui, CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                     SfIcon("xmark", contentDescription = "إغلاق", tint = ui.text, size = 18.dp)
                 }
                 BasicText("المحرر", Modifier.weight(1f), style = TextStyle(ui.text, 20.sp, FontWeight.Bold, textAlign = TextAlign.Center))
-                Chip(ui, if (busy) "جارٍ الحفظ…" else "حفظ", true) {
+                Chip(ui, if (busy) "جارٍ الحفظ…" else "حفظ", true, ui.accent) {
                     if (!busy) scope.launch {
                         busy = true
                         val bytes = withContext(Dispatchers.Default) {
@@ -265,18 +264,10 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                 }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { box = it }
+                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(28.dp)).onSizeChanged { box = it }
                     .pointerInput(base, replace) { detectTapGestures { touch(it) } }
                     .pointerInput(base, replace) { if (replace) detectDragGestures { c, _ -> touch(c.position) } }) {
                     Image(shown.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    Canvas(Modifier.fillMaxSize()) {
-                        val l = 30.dp.toPx(); val t = 4.dp.toPx(); val e = t / 2
-                        for (right in listOf(false, true)) for (bottom in listOf(false, true)) {
-                            val c = Offset(if (right) size.width - e else e, if (bottom) size.height - e else e)
-                            drawLine(StudioPink, c, c + Offset(if (right) -l else l, 0f), t, StrokeCap.Round)
-                            drawLine(StudioViolet, c, c + Offset(0f, if (bottom) -l else l), t, StrokeCap.Round)
-                        }
-                    }
                     val p = pointer
                     if (replace && p != null) Canvas(Modifier.fillMaxSize()) {
                         drawCircle(Color(fx.from ?: AC.WHITE), 18.dp.toPx(), p - Offset(0f, 46.dp.toPx()))
@@ -286,7 +277,7 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp, 34.dp, 14.dp, 14.dp)).background(panel).border(1.dp, StudioBrush, RoundedCornerShape(34.dp, 34.dp, 14.dp, 14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().studioGlass(ui, RoundedCornerShape(30.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     tool == 0 -> {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,10 +293,10 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                             val on = fx.filter == i
                             Column(Modifier.clickable { fx = fx.copy(filter = i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.size(72.dp, 88.dp).clip(RoundedCornerShape(16.dp)).background(ui.text.copy(alpha = .08f))
-                                    .border(2.5.dp, if (on) StudioViolet else Color.Transparent, RoundedCornerShape(16.dp))) {
+                                    .border(2.5.dp, if (on) ui.text else Color.Transparent, RoundedCornerShape(16.dp))) {
                                     thumbs.getOrNull(i)?.let { Image(it, f.first, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                                 }
-                                BasicText(f.first, Modifier.padding(top = 6.dp), style = TextStyle(if (on) StudioViolet else ui.subText, 12.sp))
+                                BasicText(f.first, Modifier.padding(top = 6.dp), style = TextStyle(if (on) ui.text else ui.subText, 12.sp))
                             }
                         }
                     }
@@ -316,7 +307,7 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                             BasicText("اللون القديم", Modifier.weight(1f), style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
                             BasicText("إلغاء الاستبدال", Modifier.clip(RoundedCornerShape(50))
                                 .clickable { fx = fx.copy(from = null, to = null); pointer = null }.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = TextStyle(StudioViolet, 13.sp))
+                                style = TextStyle(ui.accent, 13.sp))
                         }
                         Swatches(ui, if (from == null || from in found) found else listOf(from) + found, from) {
                             pointer = null; fx = fx.copy(from = it)
@@ -340,15 +331,13 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().studioGlass(ui, CircleShape).padding(6.dp).clip(CircleShape).horizontalScroll(rememberScrollState())) {
                 TOOLS.forEachIndexed { i, t ->
                     val on = tool == i
-                    Row(Modifier.height(52.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (on) StudioBrush else SolidColor(ui.text.copy(alpha = .07f)))
-                        .clickable { tool = i }.animateContentSize().padding(horizontal = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SfIcon(ICONS[i], contentDescription = t, tint = if (on) Color.White else ui.text, size = 22.dp)
-                        if (on) BasicText(t, maxLines = 1, style = TextStyle(Color.White, 14.sp, FontWeight.Bold))
+                    Column(Modifier.width(74.dp).clip(CircleShape).background(if (on) ui.text.copy(alpha = .13f) else Color.Transparent)
+                        .clickable { tool = i }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        SfIcon(ICONS[i], contentDescription = null, tint = if (on) ui.text else ui.subText, size = 22.dp)
+                        BasicText(t, Modifier.padding(top = 4.dp), maxLines = 1, style = TextStyle(if (on) ui.text else ui.subText, 10.sp, FontWeight.SemiBold))
                     }
                 }
             }
