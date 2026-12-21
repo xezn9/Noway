@@ -560,7 +560,7 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
     var studio by remember { mutableStateOf(false) }
     if (studio && img != null && result != null) {
-        CutoutEditor(img.uri, result, onClose = { studio = false }) { bytes ->
+        CutoutEditor(ui, img.uri, result, onClose = { studio = false }) { bytes ->
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
                     runCatching {

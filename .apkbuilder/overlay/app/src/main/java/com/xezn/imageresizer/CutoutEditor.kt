@@ -29,6 +29,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.conflate
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.catalog.components.LiquidSlider
+import io.github.neoruaa.glasmio.icons.SfIcon
 import android.graphics.Color as AC
 
 private data class Fx(val v: List<Float> = List(8) { 0f }, val filter: Int = 0, val from: Int? = null, val to: Int? = null)
@@ -100,11 +107,14 @@ private fun compose(cut: Bitmap, mode: Int, color: Int, bg: Bitmap?, w: Int, h: 
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) = BasicText(
-    text, Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color(0xFF25252B))
-        .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
-    style = TextStyle(color = if (on) Color.Black else Color.White, fontSize = 14.sp)
+private fun Chip(ui: UiCtx, text: String, on: Boolean, onClick: () -> Unit) = BasicText(
+    text, Modifier.clip(RoundedCornerShape(50)).background(if (on) ui.accent else ui.text.copy(alpha = .09f))
+        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    style = TextStyle(if (on) Color.White else ui.text, 14.sp, FontWeight.SemiBold)
 )
+
+private val ICONS = listOf("photo", "camera.filters", "plusminus.circle", "sun.max", "moon", "sun.min",
+    "circle.lefthalf.filled", "drop", "paintpalette", "triangle", "eyedropper")
 
 @Composable
 private fun Spectrum(onPick: (Int) -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -125,7 +135,7 @@ private fun Spectrum(onPick: (Int) -> Unit) = CompositionLocalProvider(LocalLayo
 }
 
 @Composable
-fun CutoutEditor(uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray) -> Unit) {
+fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val small = remember(cut) {
@@ -151,7 +161,18 @@ fun CutoutEditor(uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray)
     val bg = if (mode == 1) original else picked
     val base = remember(mode, color, bg) { compose(small, mode, color, bg, small.width, small.height) }
     var shown by remember { mutableStateOf(base) }
-    LaunchedEffect(base, fx) { delay(40); shown = withContext(Dispatchers.Default) { process(base, fx) } }
+    val latest by rememberUpdatedState(base)
+    LaunchedEffect(Unit) {
+        snapshotFlow { latest to fx }.conflate().collect { shown = withContext(Dispatchers.Default) { process(it.first, it.second) } }
+    }
+    val thumbs by produceState(emptyList<ImageBitmap>(), base) {
+        value = withContext(Dispatchers.Default) {
+            val t = Bitmap.createScaledBitmap(base, 150, (150f * base.height / base.width).toInt().coerceAtLeast(1), true)
+            FILTERS.indices.map { process(t, Fx(filter = it)).asImageBitmap() }
+        }
+    }
+    val panel = if (ui.dark) Color(0xFF1C1C1E) else Color.White
+    val glass = rememberCanvasBackdrop { drawRect(panel) }
 
     // تحويل لمسة الشاشة إلى بكسل داخل الصورة
     fun touch(p: Offset) {
@@ -164,10 +185,13 @@ fun CutoutEditor(uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray)
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF0B0B0D)).systemBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Chip("إغلاق", false, onClose)
-                Chip(if (busy) "جارٍ الحفظ…" else "حفظ", true) {
+        Column(Modifier.fillMaxSize().background(if (ui.dark) Color.Black else Color(0xFFF2F2F7)).systemBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(CircleShape).background(panel).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                    SfIcon("xmark", contentDescription = "إغلاق", tint = ui.text, size = 18.dp)
+                }
+                BasicText("المحرر", Modifier.weight(1f), style = TextStyle(ui.text, 20.sp, FontWeight.Bold, textAlign = TextAlign.Center))
+                Chip(ui, if (busy) "جارٍ الحفظ…" else "حفظ", true) {
                     if (!busy) scope.launch {
                         busy = true
                         val bytes = withContext(Dispatchers.Default) {
@@ -183,7 +207,7 @@ fun CutoutEditor(uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray)
                 }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF3A3A40)).onSizeChanged { box = it }
+                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(26.dp)).background(ui.cardBg).onSizeChanged { box = it }
                     .pointerInput(base, replace) { detectTapGestures { touch(it) } }
                     .pointerInput(base, replace) { if (replace) detectDragGestures { c, _ -> touch(c.position) } }) {
                     Image(shown.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -196,45 +220,59 @@ fun CutoutEditor(uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray)
                     }
                 }
             }
-            when {
-                tool == 0 -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        Chip("شفاف", mode == 0) { mode = 0 }
-                        Chip("الأصلية", mode == 1) { mode = 1 }
-                        Chip("لون", mode == 2) { mode = 2 }
-                        Chip("صورة", mode == 3) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                    }
-                    if (mode == 2) Spectrum { color = it }
-                }
-                tool == 1 -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    FILTERS.forEachIndexed { i, f -> Chip(f.first, fx.filter == i) { fx = fx.copy(filter = i) } }
-                }
-                replace -> {
-                    BasicText(if (fx.from == null) "١. اسحب السهم على اللون داخل الصورة" else "٢. اختر اللون البديل", style = TextStyle(Color.White, 13.sp))
-                    Spectrum { fx = fx.copy(to = it) }
-                    Chip("إلغاء الاستبدال", false) { fx = fx.copy(from = null, to = null); pointer = null }
-                }
-                else -> {
-                    val i = tool - 2
-                    val min = if (i == 7) 0f else -1f
-                    fun set(x: Float, w: Int) {
-                        val n = min + (x / w).coerceIn(0f, 1f) * (1f - min)
-                        fx = fx.copy(v = fx.v.toMutableList().also { it[i] = n })
-                    }
-                    BasicText("${SLIDERS[i]}: ${(fx.v[i] * 100).toInt()}", style = TextStyle(Color.White, 14.sp))
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Canvas(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp)
-                            .pointerInput(i) { detectTapGestures { set(it.x, size.width) } }
-                            .pointerInput(i) { detectHorizontalDragGestures { c, _ -> set(c.position.x, size.width) } }) {
-                            val y = center.y
-                            drawLine(Color.Gray, Offset(0f, y), Offset(size.width, y), 4.dp.toPx())
-                            drawCircle(Color.White, 11.dp.toPx(), Offset((fx.v[i] - min) / (1f - min) * size.width, y))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    tool == 0 -> {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Chip(ui, "شفاف", mode == 0) { mode = 0 }
+                            Chip(ui, "الأصلية", mode == 1) { mode = 1 }
+                            Chip(ui, "لون", mode == 2) { mode = 2 }
+                            Chip(ui, "صورة", mode == 3) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         }
+                        if (mode == 2) Spectrum { color = it }
+                    }
+                    tool == 1 -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FILTERS.forEachIndexed { i, f ->
+                            val on = fx.filter == i
+                            Column(Modifier.clickable { fx = fx.copy(filter = i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(72.dp, 88.dp).clip(RoundedCornerShape(16.dp)).background(ui.text.copy(alpha = .08f))
+                                    .border(2.5.dp, if (on) ui.accent else Color.Transparent, RoundedCornerShape(16.dp))) {
+                                    thumbs.getOrNull(i)?.let { Image(it, f.first, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                }
+                                BasicText(f.first, Modifier.padding(top = 6.dp), style = TextStyle(if (on) ui.accent else ui.subText, 12.sp))
+                            }
+                        }
+                    }
+                    replace -> {
+                        BasicText(if (fx.from == null) "١. اسحب السهم على اللون داخل الصورة" else "٢. اختر اللون البديل", style = TextStyle(ui.text, 13.sp))
+                        Spectrum { fx = fx.copy(to = it) }
+                        Chip(ui, "إلغاء الاستبدال", false) { fx = fx.copy(from = null, to = null); pointer = null }
+                    }
+                    else -> key(tool) {
+                        val i = tool - 2
+                        fun set(n: Float) { fx = fx.copy(v = fx.v.toMutableList().also { it[i] = n }) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BasicText("${SLIDERS[i]}  ${(fx.v[i] * 100).toInt()}", Modifier.weight(1f), style = TextStyle(ui.text, 15.sp, FontWeight.SemiBold))
+                            Chip(ui, "تصفير", false) { set(0f) }
+                        }
+                        LiquidSlider(
+                            value = { fx.v[i] * 100f }, onValueChange = { set(it / 100f) },
+                            valueRange = (if (i == 7) 0f else -100f)..100f, visibilityThreshold = .01f,
+                            backdrop = glass, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), dark = ui.dark
+                        )
                     }
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TOOLS.forEachIndexed { i, t -> Chip(t, tool == i) { tool = i } }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(panel).horizontalScroll(rememberScrollState()).padding(8.dp)) {
+                TOOLS.forEachIndexed { i, t ->
+                    val on = tool == i
+                    Column(Modifier.width(72.dp).clickable { tool = i }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(if (on) ui.accent else ui.text.copy(alpha = .09f)), contentAlignment = Alignment.Center) {
+                            SfIcon(ICONS[i], contentDescription = null, tint = if (on) Color.White else ui.text, size = 22.dp)
+                        }
+                        BasicText(t, Modifier.padding(top = 5.dp), maxLines = 1, style = TextStyle(if (on) ui.accent else ui.subText, 11.sp))
+                    }
+                }
             }
         }
     }
