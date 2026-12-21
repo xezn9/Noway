@@ -623,15 +623,7 @@ fun BackgroundScreen(ui: UiCtx, settings: SettingsStore, revealBase: Int) {
 
             if (img != null) {
                 Box(Modifier.rise(c)) {
-                    IosGroup(ui) {
-                        if (result != null) {
-                            IosRow(ui, tr("المحرر", "Editor"), icon = R.drawable.ic_row_brush, iconBg = Color(0xFFEC4899), onClick = { studio = true }) { IosChevron(ui) }
-                            IosDivider(ui)
-                            IosRow(ui, tr("تعديل القص", "Edit cutout"), icon = R.drawable.ic_row_brush, iconBg = Color(0xFF8B5CF6), onClick = { editing = true }) { IosChevron(ui) }
-                            IosDivider(ui)
-                        }
-                        IosRow(ui, tr("تغيير الصورة", "Change photo"), icon = R.drawable.ic_row_photo, iconBg = BgGreen, onClick = { if (!st.busy && !st.saving) openPicker() }) { IosChevron(ui) }
-                    }
+                    StudioActions(ui, result != null, { studio = true }, { editing = true }) { if (!st.busy && !st.saving) openPicker() }
                 }
             }
             st.error?.let { Text(it, color = BgRed, fontSize = 13.sp) }

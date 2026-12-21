@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.*
@@ -17,6 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,7 +112,7 @@ private fun compose(cut: Bitmap, mode: Int, color: Int, bg: Bitmap?, w: Int, h: 
 
 @Composable
 private fun Chip(ui: UiCtx, text: String, on: Boolean, onClick: () -> Unit) = BasicText(
-    text, Modifier.clip(RoundedCornerShape(50)).background(if (on) ui.accent else ui.text.copy(alpha = .09f))
+    text, Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) StudioBrush else SolidColor(ui.text.copy(alpha = .09f)))
         .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
     style = TextStyle(if (on) Color.White else ui.text, 14.sp, FontWeight.SemiBold)
 )
@@ -117,22 +121,76 @@ private val ICONS = listOf("photo", "camera.filters", "plusminus.circle", "sun.m
     "circle.lefthalf.filled", "drop", "paintpalette", "triangle", "eyedropper")
 
 @Composable
-private fun Spectrum(onPick: (Int) -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+private fun Spectrum(ui: UiCtx, selected: Int?, onPick: (Int) -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    var at by remember { mutableStateOf(Offset.Zero) }
+    var mine by remember { mutableStateOf<Int?>(null) }
+    val density = LocalDensity.current
+    val strip = with(density) { 30.dp.toPx() }
+    val gap = with(density) { 10.dp.toPx() }
     fun pick(p: Offset, w: Int, h: Int) {
-        val x = (p.x / w).coerceIn(0f, 1f); val y = (p.y / h).coerceIn(0f, 1f)
-        // آخر شريط على اليمين للرمادي من الأبيض للأسود
-        onPick(if (x > .92f) AC.HSVToColor(floatArrayOf(0f, 0f, 1 - y))
-        else AC.HSVToColor(floatArrayOf(x / .92f * 360f, (y * 2).coerceAtMost(1f), (2 - y * 2).coerceAtMost(1f))))
+        val hues = w - strip - gap
+        val grey = p.x > hues + gap / 2
+        val x = if (grey) p.x.coerceIn(hues + gap, w.toFloat()) else p.x.coerceIn(0f, hues)
+        val y = p.y.coerceIn(0f, h.toFloat())
+        val fy = y / h
+        val c = if (grey) AC.HSVToColor(floatArrayOf(0f, 0f, 1 - fy))
+        else AC.HSVToColor(floatArrayOf((x / hues * 360f).coerceAtMost(359.9f), (fy * 2).coerceAtMost(1f), (2 - fy * 2).coerceAtMost(1f)))
+        at = Offset(x, y); mine = c; onPick(c)
     }
-    Canvas(Modifier.fillMaxWidth().height(110.dp)
+    Canvas(Modifier.fillMaxWidth().height(100.dp)
         .pointerInput(Unit) { detectTapGestures { pick(it, size.width, size.height) } }
         .pointerInput(Unit) { detectDragGestures { c, _ -> pick(c.position, size.width, size.height) } }) {
-        val hues = size.width * .92f
-        drawRect(Brush.horizontalGradient(List(7) { Color(AC.HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) }, endX = hues), size = size.copy(width = hues))
-        drawRect(Brush.verticalGradient(listOf(Color.White, Color.Transparent, Color.Black)), size = size.copy(width = hues))
-        drawRect(Brush.verticalGradient(listOf(Color.White, Color.Black)), Offset(hues, 0f), size.copy(width = size.width - hues))
+        val hues = size.width - strip - gap
+        val area = Size(hues, size.height)
+        val r = CornerRadius(16.dp.toPx())
+        val sr = CornerRadius(strip / 2)
+        drawRoundRect(Brush.horizontalGradient(List(7) { Color(AC.HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) }, endX = hues), size = area, cornerRadius = r)
+        drawRoundRect(Brush.verticalGradient(listOf(Color.White, Color.Transparent, Color.Black)), size = area, cornerRadius = r)
+        drawRoundRect(Brush.verticalGradient(listOf(Color.White, Color.Black)), Offset(hues + gap, 0f), Size(strip, size.height), sr)
+        val line = Stroke(1.dp.toPx())
+        drawRoundRect(ui.text.copy(alpha = .15f), size = area, cornerRadius = r, style = line)
+        drawRoundRect(ui.text.copy(alpha = .15f), Offset(hues + gap, 0f), Size(strip, size.height), sr, style = line)
+        val m = mine
+        if (m != null && m == selected) {
+            val rad = 11.dp.toPx()
+            val c = Offset(at.x.coerceIn(rad, size.width - rad), at.y.coerceIn(rad, size.height - rad))
+            drawCircle(Color.Black.copy(alpha = .35f), rad + 2.dp.toPx(), c)
+            drawCircle(Color.White, rad, c)
+            drawCircle(Color(m), rad - 3.dp.toPx(), c)
+        }
     }
 }
+
+private val NEW_COLORS = listOf(0xFFFFFF, 0x000000, 0x8E8E93, 0xFF3B30, 0xFF9500, 0xFFCC00, 0x34C759,
+    0x00C7BE, 0x007AFF, 0x5856D6, 0xAF52DE, 0xFF2D55, 0x8B5E3C).map { it or (0xFF shl 24) }
+
+/** أبرز ألوان الصورة (بدون الشفاف وبدون الألوان المتشابهة). */
+private fun imageColors(b: Bitmap): List<Int> {
+    val t = Bitmap.createScaledBitmap(b, 64, 64, true)
+    val px = IntArray(64 * 64)
+    t.getPixels(px, 0, 64, 0, 0, 64, 64)
+    val out = mutableListOf<Int>()
+    px.filter { AC.alpha(it) > 200 }.groupBy { it and 0xF0F0F0 }.values.sortedByDescending { it.size }.forEach { g ->
+        val c = AC.rgb(g.sumOf { AC.red(it) } / g.size, g.sumOf { AC.green(it) } / g.size, g.sumOf { AC.blue(it) } / g.size)
+        fun far(o: Int): Boolean {
+            val dr = AC.red(o) - AC.red(c); val dg = AC.green(o) - AC.green(c); val db = AC.blue(o) - AC.blue(c)
+            return dr * dr + dg * dg + db * db > 60 * 60
+        }
+        if (out.size < 12 && out.all { far(it) }) out.add(c)
+    }
+    return out
+}
+
+@Composable
+private fun Swatches(ui: UiCtx, colors: List<Int>, selected: Int?, onPick: (Int) -> Unit) =
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        colors.forEach { c ->
+            val on = c == selected
+            Box(Modifier.size(38.dp).clip(CircleShape)
+                .border(if (on) 2.5.dp else 1.dp, if (on) StudioViolet else ui.text.copy(alpha = .2f), CircleShape)
+                .clickable { onPick(c) }.padding(if (on) 5.dp else 1.dp).clip(CircleShape).background(Color(c)))
+        }
+    }
 
 @Composable
 fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: (ByteArray) -> Unit) {
@@ -171,7 +229,7 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
             FILTERS.indices.map { process(t, Fx(filter = it)).asImageBitmap() }
         }
     }
-    val panel = if (ui.dark) Color(0xFF1C1C1E) else Color.White
+    val panel = if (ui.dark) Color(0xFF17112A) else Color.White
     val glass = rememberCanvasBackdrop { drawRect(panel) }
 
     // تحويل لمسة الشاشة إلى بكسل داخل الصورة
@@ -185,9 +243,9 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(if (ui.dark) Color.Black else Color(0xFFF2F2F7)).systemBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(if (ui.dark) listOf(Color(0xFF231447), Color(0xFF07050D)) else listOf(Color(0xFFEDE6FF), Color(0xFFFFF5F9)))).systemBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).clip(CircleShape).background(panel).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(ui.text.copy(alpha = .08f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                     SfIcon("xmark", contentDescription = "إغلاق", tint = ui.text, size = 18.dp)
                 }
                 BasicText("المحرر", Modifier.weight(1f), style = TextStyle(ui.text, 20.sp, FontWeight.Bold, textAlign = TextAlign.Center))
@@ -207,10 +265,18 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                 }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(26.dp)).background(ui.cardBg).onSizeChanged { box = it }
+                Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { box = it }
                     .pointerInput(base, replace) { detectTapGestures { touch(it) } }
                     .pointerInput(base, replace) { if (replace) detectDragGestures { c, _ -> touch(c.position) } }) {
                     Image(shown.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val l = 30.dp.toPx(); val t = 4.dp.toPx(); val e = t / 2
+                        for (right in listOf(false, true)) for (bottom in listOf(false, true)) {
+                            val c = Offset(if (right) size.width - e else e, if (bottom) size.height - e else e)
+                            drawLine(StudioPink, c, c + Offset(if (right) -l else l, 0f), t, StrokeCap.Round)
+                            drawLine(StudioViolet, c, c + Offset(0f, if (bottom) -l else l), t, StrokeCap.Round)
+                        }
+                    }
                     val p = pointer
                     if (replace && p != null) Canvas(Modifier.fillMaxSize()) {
                         drawCircle(Color(fx.from ?: AC.WHITE), 18.dp.toPx(), p - Offset(0f, 46.dp.toPx()))
@@ -220,7 +286,7 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp, 34.dp, 14.dp, 14.dp)).background(panel).border(1.dp, StudioBrush, RoundedCornerShape(34.dp, 34.dp, 14.dp, 14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     tool == 0 -> {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,24 +295,35 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                             Chip(ui, "لون", mode == 2) { mode = 2 }
                             Chip(ui, "صورة", mode == 3) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         }
-                        if (mode == 2) Spectrum { color = it }
+                        if (mode == 2) Spectrum(ui, color) { color = it }
                     }
                     tool == 1 -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FILTERS.forEachIndexed { i, f ->
                             val on = fx.filter == i
                             Column(Modifier.clickable { fx = fx.copy(filter = i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.size(72.dp, 88.dp).clip(RoundedCornerShape(16.dp)).background(ui.text.copy(alpha = .08f))
-                                    .border(2.5.dp, if (on) ui.accent else Color.Transparent, RoundedCornerShape(16.dp))) {
+                                    .border(2.5.dp, if (on) StudioViolet else Color.Transparent, RoundedCornerShape(16.dp))) {
                                     thumbs.getOrNull(i)?.let { Image(it, f.first, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                                 }
-                                BasicText(f.first, Modifier.padding(top = 6.dp), style = TextStyle(if (on) ui.accent else ui.subText, 12.sp))
+                                BasicText(f.first, Modifier.padding(top = 6.dp), style = TextStyle(if (on) StudioViolet else ui.subText, 12.sp))
                             }
                         }
                     }
                     replace -> {
-                        BasicText(if (fx.from == null) "١. اسحب السهم على اللون داخل الصورة" else "٢. اختر اللون البديل", style = TextStyle(ui.text, 13.sp))
-                        Spectrum { fx = fx.copy(to = it) }
-                        Chip(ui, "إلغاء الاستبدال", false) { fx = fx.copy(from = null, to = null); pointer = null }
+                        val found = remember(base) { imageColors(base) }
+                        val from = fx.from
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            BasicText("اللون القديم", Modifier.weight(1f), style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
+                            BasicText("إلغاء الاستبدال", Modifier.clip(RoundedCornerShape(50))
+                                .clickable { fx = fx.copy(from = null, to = null); pointer = null }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = TextStyle(StudioViolet, 13.sp))
+                        }
+                        Swatches(ui, if (from == null || from in found) found else listOf(from) + found, from) {
+                            pointer = null; fx = fx.copy(from = it)
+                        }
+                        BasicText("اللون الجديد", style = TextStyle(ui.text, 14.sp, FontWeight.SemiBold))
+                        Swatches(ui, NEW_COLORS, fx.to) { fx = fx.copy(to = it) }
+                        Spectrum(ui, fx.to) { fx = fx.copy(to = it) }
                     }
                     else -> key(tool) {
                         val i = tool - 2
@@ -263,14 +340,15 @@ fun CutoutEditor(ui: UiCtx, uri: Uri, cut: Bitmap, onClose: () -> Unit, onSave: 
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(panel).horizontalScroll(rememberScrollState()).padding(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TOOLS.forEachIndexed { i, t ->
                     val on = tool == i
-                    Column(Modifier.width(72.dp).clickable { tool = i }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(if (on) ui.accent else ui.text.copy(alpha = .09f)), contentAlignment = Alignment.Center) {
-                            SfIcon(ICONS[i], contentDescription = null, tint = if (on) Color.White else ui.text, size = 22.dp)
-                        }
-                        BasicText(t, Modifier.padding(top = 5.dp), maxLines = 1, style = TextStyle(if (on) ui.accent else ui.subText, 11.sp))
+                    Row(Modifier.height(52.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (on) StudioBrush else SolidColor(ui.text.copy(alpha = .07f)))
+                        .clickable { tool = i }.animateContentSize().padding(horizontal = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SfIcon(ICONS[i], contentDescription = t, tint = if (on) Color.White else ui.text, size = 22.dp)
+                        if (on) BasicText(t, maxLines = 1, style = TextStyle(Color.White, 14.sp, FontWeight.Bold))
                     }
                 }
             }
