@@ -13,8 +13,8 @@ android {
         targetSdk = 36
         // كل بناء ياخذ versionCode أعلى من اللي قبله (دقائق منذ 1970)، فالتحديث ينزل فوق القديم دايماً
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
-        // رقم الإصدار اللي يقارنه التحديث التلقائي مع Release بريبو flutter-. أرفعه بكل تحديث جديد،
-        // والـ Release لازم يكون tag مثل ImageResizer-v1.1.1 (نفس الرقم) وفيه ملف APK
+        // رقم الإصدار اللي يقارنه التحديث التلقائي مع حقل version بمستند Firestore (updates/imageresizer).
+        // أرفعه بكل تحديث جديد، وبعد ما تنشر الـ APK تكتب نفس الرقم بحقل version
         versionName = "1.1.0"
     }
 

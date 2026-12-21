@@ -26,22 +26,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
 
 /*
- * نظام التحديث عن طريق GitHub Releases (ريبو xezn9/flutter-):
+ * نظام التحديث عن طريق Firebase (مشروع imageresizer-d0fcd) بدون أي SDK:
  *
- *  - أنت تنشر Release جديد بالريبو وترفق فيه ملف APK. شرطين بس:
- *      1) الـ tag أو العنوان فيه كلمة ImageResizer ورقم الإصدار، مثل:  ImageResizer-v1.1.1
- *         (الكلمة تفرّق تحديثات هذا التطبيق عن أي Release ثاني بنفس الريبو)
- *      2) رقم الإصدار نفسه = versionName اللي بـ app/build.gradle.kts (أنا أرفعه بكل تحديث وأگلك الرقم).
- *  - التطبيق يقرأ Releases من GitHub API ويختار أعلى إصدار، ويقارنه مع versionName الحالي. إذا أكبر = فيه تحديث.
+ *  - بالـ Firestore مستند وحيد  updates/imageresizer  فيه حقول:
+ *        version : نص، رقم الإصدار الجديد مثل 1.1.1   (لازم يكون أكبر من versionName بـ app/build.gradle.kts)
+ *        apkUrl  : نص، رابط مباشر (https) لملف الـ APK (مثلاً رابط الـ APK من Release بـ GitHub)
+ *        notes   : نص (اختياري)، شنو الجديد
+ *        size    : رقم (اختياري)، حجم الـ APK بالبايت
+ *  - التطبيق يقرأ المستند عن طريق Firestore REST API (قراءة عامة، والكتابة مقفلة بالـ Rules).
+ *    إذا version أكبر من الإصدار الحالي = فيه تحديث.
  *
  *  تحديث يدوي : المستخدم يضغط فيتحقق التطبيق، ويعرض له الإصدار الجديد، والمستخدم هو اللي يضغط تنزيل ثم تثبيت.
  *  تحديث تلقائي: العمل يتم لحاله (عند فتح التطبيق + كل 6 ساعات بالخلفية عن طريق JobScheduler حق النظام): يتحقق وينزّل
@@ -51,15 +52,11 @@ import java.util.Locale
  *  الأندرويد نفسه يرفض أي APK موقّع بمفتاح مختلف عن النسخة المثبتة (نفس imageresizer-release.jks).
  */
 
-/** إعدادات الريبو (لازم يكون Public حتى يقرأه التطبيق بدون توكن). */
+/** إعدادات Firebase. إذا غيّرت المشروع غيّر PROJECT_ID */
 object UpdateConfig {
-    const val OWNER = "xezn9"
-    const val REPO = "flutter-"
+    const val PROJECT_ID = "imageresizer-d0fcd"
 
-    const val RELEASES_URL = "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=30"
-
-    /** الـ Release يُحسب تحديث لهذا التطبيق إذا الـ tag أو العنوان أو اسم الـ APK فيه هذي الكلمة (بدون فراغات وشرطات) */
-    const val KEYWORD = "imageresizer"
+    const val DOC_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/updates/imageresizer"
     const val JOB_ID = 7301
 }
 
@@ -274,6 +271,8 @@ object UpdateManager {
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            // رد غير متوقع من Firestore (مثل 403 = Rules غلط) نسجله بالتقرير حتى نعرف السبب
+            if (t.message?.startsWith("HTTP") == true) CrashLogger.log(app, "Firestore ${t.message}", t)
             // ما فيه نت: إذا عندنا تحديث منزّل من قبل نعرضه
             val ready = findReady(app)
             status = ready ?: UpdateStatus.Failed(UpdateError.Network)
@@ -321,51 +320,25 @@ object UpdateManager {
         }
     }
 
-    private fun norm(t: String) = t.lowercase(Locale.ROOT).replace(Regex("""[\s_\-]"""), "")
-
-    /** أعلى إصدار منشور لهذا التطبيق: null لو ما فيه Release مطابق أو ما فيه APK */
+    /** آخر إصدار منشور بمستند Firestore: null لو ما فيه مستند أو بياناته ناقصة */
     private fun fetchLatest(): UpdateInfo? {
-        val c = (URL(UpdateConfig.RELEASES_URL).openConnection() as HttpURLConnection).apply {
+        val c = (URL(UpdateConfig.DOC_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
-            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "ImageResizer-Updater")
         }
         try {
             val code = c.responseCode
             if (code == 404) return null
             if (code != 200) throw IOException("HTTP $code")
-            val list = JSONArray(c.inputStream.bufferedReader().use { it.readText() })
-            var best: UpdateInfo? = null
-            for (i in 0 until list.length()) {
-                val r = list.getJSONObject(i)
-                if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
-                val tag = r.optString("tag_name")
-                val title = r.optString("name")
-                val assets = r.optJSONArray("assets") ?: continue
-                // أول APK بالـ Release
-                var apkName = ""
-                var apkUrl = ""
-                var apkSize = 0L
-                for (k in 0 until assets.length()) {
-                    val a = assets.getJSONObject(k)
-                    val n = a.optString("name")
-                    val u = a.optString("browser_download_url")
-                    if (n.endsWith(".apk", ignoreCase = true) && u.startsWith("https://")) {
-                        apkName = n; apkUrl = u; apkSize = a.optLong("size", 0L)
-                        break
-                    }
-                }
-                if (apkUrl.isEmpty()) continue
-                // لازم يكون خاص بهذا التطبيق (يمنع تحديثات تطبيقات ثانية منشورة بنفس الريبو)
-                if (listOf(tag, title, apkName).none { norm(it).contains(UpdateConfig.KEYWORD) }) continue
-                val v = versionOf(tag) ?: versionOf(title) ?: versionOf(apkName) ?: continue
-                val parsed = parts(v)
-                if (best == null || cmp(parsed, best.version) > 0) {
-                    best = UpdateInfo(parsed, v, r.optString("body").trim(), apkUrl, apkSize)
-                }
-            }
-            return best
+            val fields = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONObject("fields") ?: return null
+            fun str(key: String): String = fields.optJSONObject(key)?.optString("stringValue").orEmpty()
+            val v = versionOf(str("version")) ?: return null
+            val url = str("apkUrl").trim()
+            if (!url.startsWith("https://")) return null
+            val size = fields.optJSONObject("size")?.optString("integerValue")?.toLongOrNull() ?: 0L
+            return UpdateInfo(parts(v), v, str("notes").trim(), url, size)
         } finally {
             c.disconnect()
         }

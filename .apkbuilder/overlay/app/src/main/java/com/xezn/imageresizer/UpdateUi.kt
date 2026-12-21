@@ -247,7 +247,7 @@ fun UpdateOverlay(state: UpdateDialogState, ui: UiCtx, settings: SettingsStore) 
                         DSub(
                             ui,
                             when (s.error) {
-                                UpdateError.Network -> tr("تعذر الاتصال بـ GitHub، تأكد من الإنترنت وحاول مرة ثانية", "Couldn't reach GitHub. Check your connection and try again")
+                                UpdateError.Network -> tr("تعذر الاتصال بالسيرفر، تأكد من الإنترنت وحاول مرة ثانية", "Couldn't reach the server. Check your connection and try again")
                                 UpdateError.NoRelease -> tr("ما فيه إصدار منشور بعد", "No release has been published yet")
                                 UpdateError.Download -> tr("فشل تنزيل التحديث", "The update download failed")
                                 UpdateError.BadFile -> tr("ملف التحديث غير صالح", "The update file is not valid")
