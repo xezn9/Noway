@@ -83,6 +83,10 @@ dependencies {
     // تشغيل نموذجي PP-Matting و MODNet (ملفات ONNX تنزل عند أول استخدام)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
+    // التعرف على الأشياء بشاشة التحرير
+    implementation("com.google.mediapipe:tasks-vision:1.3.0")
+    implementation("com.google.mlkit:image-labeling:17.0.9")
+
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")
 

@@ -93,6 +93,8 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
     var brush by remember { mutableFloatStateOf(22f) }
     var version by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var smart by remember { mutableStateOf(true) }
+    var info by remember { mutableStateOf("") }
     var flash by remember { mutableStateOf<ImageBitmap?>(null) }
     val stroke = remember { mutableStateListOf<Offset>() }
     val undo = remember { mutableStateListOf<Pair<IntArray, IntArray>>() }
@@ -114,7 +116,39 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
     fun apply(d: EditData, pts: List<Offset>, r: Float, add: Boolean) {
         busy = true
         scope.launch {
-            val sel = withContext(Dispatchers.Default) { smartSelect(d, pts, r) }
+            info = if (smart) tr("جارٍ التعرف... (أول مرة ينزل الموديل)", "Recognizing... (first run downloads the model)") else ""
+            val found = if (!smart) null else withContext(Dispatchers.IO) {
+                runCatching {
+                    val mask = SmartObject.select(ctx, d.src, d.w, d.h, pts)
+                    var idx = IntArray(d.w * d.h)
+                    var values = IntArray(d.w * d.h)
+                    var n = 0
+                    for (i in 0 until d.w * d.h) {
+                        val a = (((mask.get(i) - 0.3f) / 0.4f).coerceIn(0f, 1f) * 255).toInt()
+                        if (a == 0) continue
+                        val now = d.px[i] ushr 24
+                        val v = if (add) {
+                            if (a <= now) continue
+                            (d.src[i] and 0xFFFFFF) or (a shl 24)
+                        } else {
+                            if (255 - a >= now) continue
+                            (d.px[i] and 0xFFFFFF) or ((255 - a) shl 24)
+                        }
+                        idx[n] = i; values[n] = v; n++
+                    }
+                    idx = idx.copyOf(n); values = values.copyOf(n)
+                    val name = if (n > 0) SmartObject.name(d.src, d.w, idx) else null
+                    Triple(idx, values, name)
+                }.getOrNull()
+            }
+            val sel = found?.first ?: withContext(Dispatchers.Default) { smartSelect(d, pts, r) }
+            val values = found?.second ?: IntArray(sel.size) { if (add) d.src[sel[it]] else 0 }
+            info = when {
+                !smart -> ""
+                found == null -> tr("الموديل ما اشتغل (تأكد من النت)، استعملت اليدوي", "Model failed, used manual")
+                sel.isEmpty() -> tr("ماكو شي يتغير هنا", "Nothing to change here")
+                else -> found.third?.let { tr("تعرفت على: $it", "Recognized: $it") } ?: tr("تحدد الشي", "Object selected")
+            }
             // نعرض الجزء الي تعرف عليه التطبيق قبل تطبيقه
             val tint = if (add) 0x8834C759.toInt() else 0x88FF453A.toInt()
             val overlay = withContext(Dispatchers.Default) {
@@ -124,10 +158,10 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
             }
             flash = overlay
             stroke.clear()
-            delay(450)
+            delay(800)
             undo.add(sel to IntArray(sel.size) { d.px[sel[it]] })
             if (undo.size > 10) undo.removeAt(0)
-            sel.forEach { d.px[it] = if (add) d.src[it] else 0 }
+            for (i in sel.indices) d.px[sel[i]] = values[i]
             d.out.setPixels(d.px, 0, d.w, 0, 0, d.w, d.h)
             flash = null
             version++
@@ -207,6 +241,11 @@ fun BgEditDialog(uri: Uri, cutout: Bitmap, accent: Color, onCancel: () -> Unit, 
                         style = Stroke(brush.dp.toPx() * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
+            }
+            if (info.isNotEmpty()) Text(info, color = Color.White, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn(tr("ذكي (شي كامل)", "Smart (object)"), if (smart) accent else gray, Modifier.weight(1f), !busy) { smart = true }
+                Btn(tr("يدوي (جزء)", "Manual (part)"), if (!smart) accent else gray, Modifier.weight(1f), !busy) { smart = false; info = "" }
             }
             Text(tr("حجم الفرشة", "Brush size"), color = Color.Gray, fontSize = 12.sp)
             Slider(value = brush, onValueChange = { brush = it }, valueRange = 6f..48f)
